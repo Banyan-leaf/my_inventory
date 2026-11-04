@@ -102,10 +102,11 @@ abstract class ItemPort {
 
   /// 变更物品位置。
   ///
+  /// [toLocationId] 为 null 表示"未分类"：清除位置（location_id 置空）。
   /// 副作用：更新 item.location_id + 写入 move 事件。
   Future<void> changeLocation({
     required int itemId,
-    required int toLocationId,
+    int? toLocationId,
   });
 
   /// 变更物品状态。
@@ -123,5 +124,14 @@ abstract class ItemPort {
   Future<void> bulkUpdateStatus({
     required List<int> itemIds,
     required String status,
+  });
+
+  /// 批量变更物品分类。
+  ///
+  /// [categoryId] 为 null 表示改为"未分类"。
+  /// 分类不存在时抛 NotFoundException；[itemIds] 为空静默返回。
+  Future<void> bulkUpdateCategory({
+    required List<int> itemIds,
+    int? categoryId,
   });
 }

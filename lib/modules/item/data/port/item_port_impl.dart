@@ -137,35 +137,42 @@ class ItemPortImpl implements ItemPort {
   @override
   Future<void> changeLocation({
     required int itemId,
-    required int toLocationId,
+    int? toLocationId,
   }) async {
     final item = await _repo.findById(itemId);
     if (item == null) {
       throw NotFoundException('物品 $itemId 不存在或已删除');
     }
-    final target = await _locationPort.findById(toLocationId);
-    if (target == null) {
-      throw NotFoundException('位置 $toLocationId 不存在');
+    // null 表示移到"未分类"，无需校验位置是否存在。
+    if (toLocationId != null) {
+      final target = await _locationPort.findById(toLocationId);
+      if (target == null) {
+        throw NotFoundException('位置 $toLocationId 不存在');
+      }
     }
 
     final fromId = item.locationId;
 
-    await _repo.update(Item(
-      id: item.id,
-      name: item.name,
-      aliases: item.aliases,
-      categoryId: item.categoryId,
-      locationId: toLocationId,
-      quantity: item.quantity,
-      unit: item.unit,
-      status: item.status,
-      purchaseDate: item.purchaseDate,
-      price: item.price,
-      currency: item.currency,
-      warrantyUntil: item.warrantyUntil,
-      expiryDate: item.expiryDate,
-      notes: item.notes,
-    ));
+    // toLocationId 为 null 时显式清空位置（copyWith 无法把字段置 null）。
+    final updated = toLocationId == null
+        ? item.clearLocation()
+        : Item(
+            id: item.id,
+            name: item.name,
+            aliases: item.aliases,
+            categoryId: item.categoryId,
+            locationId: toLocationId,
+            quantity: item.quantity,
+            unit: item.unit,
+            status: item.status,
+            purchaseDate: item.purchaseDate,
+            price: item.price,
+            currency: item.currency,
+            warrantyUntil: item.warrantyUntil,
+            expiryDate: item.expiryDate,
+            notes: item.notes,
+          );
+    await _repo.update(updated);
 
     await _eventPort.append(Event.move(
       itemId: itemId,
@@ -220,6 +227,22 @@ class ItemPortImpl implements ItemPort {
       throw ValidationException('状态 $status 不存在');
     }
     await _repo.bulkUpdateStatus(itemIds, status);
+  }
+
+  @override
+  Future<void> bulkUpdateCategory({
+    required List<int> itemIds,
+    int? categoryId,
+  }) async {
+    if (itemIds.isEmpty) return;
+    // null = 未分类，无需校验；非 null 必须存在。
+    if (categoryId != null) {
+      final cat = await _categoryPort.findById(categoryId);
+      if (cat == null) {
+        throw NotFoundException('分类 $categoryId 不存在');
+      }
+    }
+    await _repo.bulkUpdateCategory(itemIds, categoryId);
   }
 
   String? _statusToEventType(String status) {

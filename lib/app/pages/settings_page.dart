@@ -282,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ListTile(
                   leading: const Icon(Icons.folder_outlined),
                   title: const Text('分类管理'),
-                  subtitle: const Text('新增、重命名、删除物品分类'),
+                  subtitle: const Text('新增、编辑名称/父分类、多选批量操作'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     Navigator.push(

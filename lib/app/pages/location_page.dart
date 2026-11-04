@@ -537,17 +537,14 @@ class _LocationPageState extends State<LocationPage> {
               roots: _roots,
               excludeIds: const {},
               title: '移动 ${ids.length} 件物品到…',
+              rootLabel: '移到未分类',
+              rootSubtitle: '清除位置，归入未分类',
+              rootIcon: Icons.inbox_outlined,
             );
             if (!mounted) return;
             if (result == kMoveCancelled) return;
 
             final targetId = result;
-            if (targetId == null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('物品必须指定一个具体位置')),
-              );
-              return;
-            }
 
             var success = 0;
             var fail = 0;
@@ -564,7 +561,9 @@ class _LocationPageState extends State<LocationPage> {
             }
             AppRefresh.instance.bump();
             if (!mounted) return;
-            final targetName = _fullPathById[targetId] ?? '位置 #$targetId';
+            final targetName = targetId == null
+                ? '未分类'
+                : (_fullPathById[targetId] ?? '位置 #$targetId');
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
@@ -1090,17 +1089,14 @@ class _LocationPageState extends State<LocationPage> {
               roots: _roots,
               excludeIds: const {},
               title: '移动 ${ids.length} 件物品到…',
+              rootLabel: '移到未分类',
+              rootSubtitle: '清除位置，归入未分类',
+              rootIcon: Icons.inbox_outlined,
             );
             if (!mounted) return;
             if (result == kMoveCancelled) return;
 
             final targetId = result;
-            if (targetId == null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('物品必须指定一个具体位置')),
-              );
-              return;
-            }
 
             var success = 0;
             var fail = 0;
@@ -1117,8 +1113,9 @@ class _LocationPageState extends State<LocationPage> {
             }
             AppRefresh.instance.bump();
             if (!mounted) return;
-            final targetName =
-                _fullPathById[targetId] ?? '位置 #$targetId';
+            final targetName = targetId == null
+                ? '未分类'
+                : (_fullPathById[targetId] ?? '位置 #$targetId');
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(

@@ -4,9 +4,6 @@
 ![License](https://img.shields.io/badge/License-MIT-green)
 # 个人物品管理系统
 
-markdown
-# 个人物品管理系统
-
 Flutter + SQLite 桌面应用。本地优先、单用户、架构解耦、强注释。
 
 ## 环境要求

@@ -1,7 +1,7 @@
 /// 模块：app / pages / items
-/// 职责：物品列表。支持搜索、多选批量删除、刷新、单条编辑、彩色标签展示。
+/// 职责：物品列表。支持搜索、多选批量改状态/改分类/删除、刷新、单条编辑、彩色标签展示。
 /// 约束：
-///   1. 多选模式下 AppBar 变为"已选 N 项" + 全选/取消/删除。
+///   1. 多选模式下 AppBar 变为"已选 N 项" + 改状态/改分类/删除。
 ///   2. 数据变更后调 AppRefresh.bump()。
 ///   3. 标签以彩色 chip 显示在物品名下方。
 ///   4. 分类按树形分组，支持折叠子分类。
@@ -20,6 +20,7 @@ import '../../modules/status/domain/ports/status_port.dart';
 import '../../modules/tag/domain/entities/tag.dart';
 import '../../modules/tag/domain/ports/tag_port.dart';
 import 'item_edit_page.dart';
+import 'widgets/pick_category_dialog.dart';
 import 'widgets/pick_status_dialog.dart';
 
 class ItemsPage extends StatefulWidget {
@@ -213,6 +214,34 @@ class _ItemsPageState extends State<ItemsPage> {
     }
   }
 
+  Future<void> _bulkChangeCategory() async {
+    if (_selected.isEmpty) return;
+    final picked = await showPickCategoryDialog(
+      context,
+      title: '把 ${_selected.length} 件物品改为…',
+    );
+    if (!mounted) return;
+    if (picked == kCategoryPickCancelled) return;
+
+    try {
+      await _itemPort.bulkUpdateCategory(
+        itemIds: _selected.toList(),
+        categoryId:
+            picked == kCategoryUnclassified ? null : picked,
+      );
+      if (!mounted) return;
+      setState(() {
+        _selected.clear();
+        _selecting = false;
+      });
+      AppRefresh.instance.bump();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('修改失败：$e')));
+    }
+  }
+
   Future<void> _deleteSelected() async {
     if (_selected.isEmpty) return;
     final n = _selected.length;
@@ -259,11 +288,16 @@ class _ItemsPageState extends State<ItemsPage> {
   }
 
   Future<void> _createNew() async {
-    final id = await Navigator.push<int>(
+    // ItemEditPage 保存成功时统一 pop(true)，这里必须用 bool 接收。
+    // 若写成 push<int>，pop(true) 会因结果类型不匹配抛错：
+    // debug 下断言直接终止 pop；release 下异常发生在 Navigator 内部，
+    // 路由停在 popping 状态 —— 页面既回不去、返回键也会失效，
+    // 而保存按钮恢复可点，继续点保存就会重复创建物品。
+    final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => const ItemEditPage(itemId: null)),
     );
-    if (id != null) AppRefresh.instance.bump();
+    if (changed == true) AppRefresh.instance.bump();
   }
 
   Future<void> _deleteSingle(ItemBrief item) async {
@@ -738,6 +772,11 @@ class _ItemsPageState extends State<ItemsPage> {
           icon: const Icon(Icons.flag_outlined),
           tooltip: '改状态',
           onPressed: _selected.isEmpty ? null : _bulkChangeStatus,
+        ),
+        IconButton(
+          icon: const Icon(Icons.folder_outlined),
+          tooltip: '改分类',
+          onPressed: _selected.isEmpty ? null : _bulkChangeCategory,
         ),
         IconButton(
           icon: const Icon(Icons.delete_outline),

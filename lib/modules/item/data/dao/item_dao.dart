@@ -111,4 +111,15 @@ class ItemDao implements ItemRepo {
       [status, DateTime.now().toIso8601String(), ...ids],
     );
   }
+
+  @override
+  Future<void> bulkUpdateCategory(List<int> ids, int? categoryId) async {
+    if (ids.isEmpty) return;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    await _db.rawUpdate(
+      'UPDATE $tableName SET category_id = ?, updated_at = ? '
+      'WHERE id IN ($placeholders) AND deleted_at IS NULL',
+      [categoryId, DateTime.now().toIso8601String(), ...ids],
+    );
+  }
 }

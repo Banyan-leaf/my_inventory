@@ -14,4 +14,7 @@ abstract class ItemRepo {
 
   /// 批量更新状态。
   Future<void> bulkUpdateStatus(List<int> ids, String status);
+
+  /// 批量更新分类。[categoryId] 为 null 表示改为未分类。
+  Future<void> bulkUpdateCategory(List<int> ids, int? categoryId);
 }

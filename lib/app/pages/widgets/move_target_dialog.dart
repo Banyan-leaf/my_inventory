@@ -1,7 +1,8 @@
 /// 模块：app / pages / widgets
-/// 职责：选择目标位置的对话框。含搜索框与"移到根目录"。
+/// 职责：选择目标位置的对话框。含搜索框与"根级"选项。
 /// 约束：
-///   1. 返回选中的 locationId；null 表示"移到根"。
+///   1. 返回选中的 locationId；null 表示选了根级选项（默认"移到根目录"，
+///      物品移动时显示为"移到未分类"）。
 ///   2. 返回特殊常量 _cancel 表示用户取消。
 ///   3. 传入 [excludeIds] 排除不能选的位置（含子树）。
 library;
@@ -13,37 +14,61 @@ import '../../../modules/location/domain/ports/location_port.dart';
 /// 用户取消的特殊返回值。
 const int kMoveCancelled = -999999;
 
+/// "根级选项"的内部返回值（位置 → 根目录；物品 → 未分类）。
+///
+/// 不直接返回 null：showDialog 被点遮罩/返回键关闭时也是 null，
+/// 必须把"取消"和"选了根级选项"区分开。
+const int _kMoveToRoot = -888888;
+
 /// 展示目标位置选择对话框。
 ///
 /// 返回：
-///   - `null` 表示选择"移到根目录"
+///   - `null` 表示选择了根级选项（[rootLabel]）
 ///   - `int > 0` 表示选中的位置 id
-///   - `kMoveCancelled` 表示取消
+///   - `kMoveCancelled` 表示取消（含点遮罩、返回键关闭）
+///
+/// [rootLabel] / [rootSubtitle] / [rootIcon] 用于自定义根级选项：
+/// 移动位置时是"移到根目录"，移动物品时是"移到未分类"（清除位置）。
 Future<int?> showMoveTargetDialog(
   BuildContext context, {
   required List<LocationNode> roots,
   required Set<int> excludeIds,
   String title = '移动到…',
-}) {
-  return showDialog<int?>(
+  String rootLabel = '移到根目录',
+  String rootSubtitle = '放在最外层',
+  IconData rootIcon = Icons.home_outlined,
+}) async {
+  final int? picked = await showDialog<int>(
     context: context,
     builder: (ctx) => _MoveTargetDialog(
       roots: roots,
       excludeIds: excludeIds,
       title: title,
+      rootLabel: rootLabel,
+      rootSubtitle: rootSubtitle,
+      rootIcon: rootIcon,
     ),
-  ).then((v) => v ?? kMoveCancelled);
+  );
+  // 关闭对话框（遮罩/返回键）返回 null，等同于取消。
+  if (picked == null || picked == kMoveCancelled) return kMoveCancelled;
+  return picked == _kMoveToRoot ? null : picked;
 }
 
 class _MoveTargetDialog extends StatefulWidget {
   final List<LocationNode> roots;
   final Set<int> excludeIds;
   final String title;
+  final String rootLabel;
+  final String rootSubtitle;
+  final IconData rootIcon;
 
   const _MoveTargetDialog({
     required this.roots,
     required this.excludeIds,
     required this.title,
+    required this.rootLabel,
+    required this.rootSubtitle,
+    required this.rootIcon,
   });
 
   @override
@@ -92,15 +117,18 @@ class _MoveTargetDialogState extends State<_MoveTargetDialog> {
               ),
             ),
             const SizedBox(height: 8),
-            // "移到根目录"：永远可用
+            // 根级选项：永远可用
             Card(
               elevation: 0,
               color: Colors.teal.withValues(alpha: 0.08),
               child: ListTile(
-                leading: const Icon(Icons.home_outlined, color: Colors.teal),
-                title: const Text('移到根目录'),
-                subtitle: const Text('放在最外层', style: TextStyle(fontSize: 11)),
-                onTap: () => Navigator.pop(context, null),
+                leading: Icon(widget.rootIcon, color: Colors.teal),
+                title: Text(widget.rootLabel),
+                subtitle: Text(
+                  widget.rootSubtitle,
+                  style: const TextStyle(fontSize: 11),
+                ),
+                onTap: () => Navigator.pop(context, _kMoveToRoot),
               ),
             ),
             const SizedBox(height: 4),

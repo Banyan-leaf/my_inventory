@@ -14,6 +14,7 @@ import '../../core/di/port_registry.dart';
 import '../../core/error/app_exception.dart';
 import '../../core/refresh/app_refresh.dart';
 import '../../core/settings/learning_settings.dart';
+import '../../core/utils/app_logger.dart';
 import 'widgets/learn_dialog.dart';
 import '../../modules/category/domain/entities/category.dart';
 import '../../modules/category/domain/ports/category_port.dart';
@@ -278,6 +279,8 @@ class _ItemEditPageState extends State<ItemEditPage> {
   }
 
   Future<void> _save() async {
+    // 防止连点/重复提交：保存期间直接忽略再次触发。
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
@@ -334,15 +337,21 @@ class _ItemEditPageState extends State<ItemEditPage> {
       if (!mounted) return;
       AppRefresh.instance.bump();
 
-      // 学习机制：仅新建物品时弹
+      // 学习机制：仅新建物品时弹。
+      // 弹窗/偏好读取失败不能影响「保存已成功」这件事，
+      // 否则页面会停在编辑页，用户再点保存就会重复创建。
       if (isNew) {
-        final enabled = await LearningSettings.isEnabled();
-        if (enabled && mounted) {
-          await showLearnDialog(
-            context,
-            itemId: targetItemId,
-            itemName: item.name.trim(),
-          );
+        try {
+          final enabled = await LearningSettings.isEnabled();
+          if (enabled && mounted) {
+            await showLearnDialog(
+              context,
+              itemId: targetItemId,
+              itemName: item.name.trim(),
+            );
+          }
+        } catch (e) {
+          AppLogger.warn('ItemEdit', '学习弹窗失败，已跳过', e);
         }
       }
 

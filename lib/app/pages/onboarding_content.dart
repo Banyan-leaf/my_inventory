@@ -246,8 +246,9 @@ const List<OnboardingStep> onboardingSteps = [
       HeadingBlock('操作'),
       BulletsBlock([
         '右下角 + ：新建分类，可选父分类',
-        '每项右侧 ✏️ ：重命名',
-        '每项右侧 🗑 ：删除（物品变成"未分类"）',
+        '每项右侧 ✏️ ：编辑名称和父分类（不能挂到自己的子分类下）',
+        '右上角 ☑ ：多选，可批量改父分类或删除',
+        '每项右侧 🗑 ：删除（物品变成"未分类"，子分类上移一级）',
       ]),
       HeadingBlock('在物品列表'),
       ParagraphBlock('物品会按分类分组显示，每个分类一个 section，可以点击 header 折叠。'),
