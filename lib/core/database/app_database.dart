@@ -29,6 +29,13 @@ class AppDatabase {
   /// 供需要延迟启动的服务（如远程服务开关）取用，避免层层传参。
   static AppDatabase? current;
 
+  /// 远程模式下的工厂覆盖。
+  ///
+  /// sqflite 的全局 `databaseFactory` 只接受它自己的内部实现类，
+  /// 直接塞自定义工厂会被拒绝（Unsupported sqflite factory），
+  /// 所以远程模式不动全局，改为在 [open] 里显式选用。
+  static DatabaseFactory? factoryOverride;
+
   final Database _db;
 
   AppDatabase._(this._db);
@@ -39,28 +46,26 @@ class AppDatabase {
     final path = join(dir.path, 'inventory.db');
 
     try {
-      final db = await openDatabase(
-        path,
-        version: schemaVersion,
-        onCreate: (db, version) async {
-          AppLogger.info('AppDatabase', '创建数据库 schema v$version');
-          for (final sql in _schema) {
-            await db.execute(sql);
-          }
-        },
-        onUpgrade: (db, oldVersion, newVersion) async {
-          AppLogger.warn(
-            'AppDatabase',
-            'schema $oldVersion -> $newVersion，重建所有表',
-          );
-          for (final sql in _dropAll) {
-            await db.execute(sql);
-          }
-          for (final sql in _schema) {
-            await db.execute(sql);
-          }
-        },
-      );
+      final override = factoryOverride;
+      final Database db;
+      if (override != null) {
+        // 远程模式：表结构由 PC 端负责，这里不会真正触发 onCreate。
+        db = await override.openDatabase(
+          path,
+          options: OpenDatabaseOptions(
+            version: schemaVersion,
+            onCreate: _createSchema,
+            onUpgrade: _upgradeSchema,
+          ),
+        );
+      } else {
+        db = await openDatabase(
+          path,
+          version: schemaVersion,
+          onCreate: _createSchema,
+          onUpgrade: _upgradeSchema,
+        );
+      }
       AppLogger.info('AppDatabase', '数据库已打开: $path');
       final instance = AppDatabase._(db);
       current = instance;
@@ -68,6 +73,29 @@ class AppDatabase {
     } catch (e, st) {
       AppLogger.error('AppDatabase', '打开数据库失败', e, st);
       throw AppDatabaseException('打开数据库失败', cause: e);
+    }
+  }
+
+  /// 建表回调。
+  static Future<void> _createSchema(Database db, int version) async {
+    AppLogger.info('AppDatabase', '创建数据库 schema v$version');
+    for (final sql in _schema) {
+      await db.execute(sql);
+    }
+  }
+
+  /// 升级回调：当前策略是整体重建。
+  static Future<void> _upgradeSchema(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    AppLogger.warn('AppDatabase', 'schema $oldVersion -> $newVersion，重建所有表');
+    for (final sql in _dropAll) {
+      await db.execute(sql);
+    }
+    for (final sql in _schema) {
+      await db.execute(sql);
     }
   }
 

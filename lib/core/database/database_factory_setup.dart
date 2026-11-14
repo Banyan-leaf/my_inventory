@@ -13,6 +13,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'app_database.dart';
 import '../remote/remote_client.dart';
 import '../remote/remote_config.dart';
 import '../remote/remote_database.dart';
@@ -56,7 +57,8 @@ Future<void> setupDatabaseFactory() async {
     final client = RemoteClient(baseUrl: cfg.baseUrl, token: cfg.token);
     try {
       await client.ping();
-      sqflite.databaseFactory = RemoteDatabaseFactory(client);
+      // 不能写全局 databaseFactory（sqflite 只认内部实现），改为覆盖 open()。
+      AppDatabase.factoryOverride = RemoteDatabaseFactory(client);
       RemoteRuntime.active = true;
       RemoteRuntime.client = client;
       RemoteRuntime.lastError = null;
