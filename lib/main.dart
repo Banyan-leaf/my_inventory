@@ -17,7 +17,8 @@ import 'core/theme/theme_manager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  setupDatabaseFactory();
+  // 手机端可能切到远程数据库，必须先等它决定好 factory 再打开数据库。
+  await setupDatabaseFactory();
   await ThemeManager.instance.load();
   await SkinManager.instance.load();
   await bootstrap();

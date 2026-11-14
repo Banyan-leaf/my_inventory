@@ -24,6 +24,11 @@ class AppDatabase {
   /// v5: + candidate（suggestion 模块）
   static const int schemaVersion = 12;
 
+  /// 当前已打开的实例。
+  ///
+  /// 供需要延迟启动的服务（如远程服务开关）取用，避免层层传参。
+  static AppDatabase? current;
+
   final Database _db;
 
   AppDatabase._(this._db);
@@ -57,7 +62,9 @@ class AppDatabase {
         },
       );
       AppLogger.info('AppDatabase', '数据库已打开: $path');
-      return AppDatabase._(db);
+      final instance = AppDatabase._(db);
+      current = instance;
+      return instance;
     } catch (e, st) {
       AppLogger.error('AppDatabase', '打开数据库失败', e, st);
       throw AppDatabaseException('打开数据库失败', cause: e);

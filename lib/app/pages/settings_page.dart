@@ -11,6 +11,7 @@ import '../../core/settings/learning_settings.dart';
 import '../../core/theme/theme_manager.dart';
 import 'category_page.dart';
 import 'onboarding_page.dart';
+import 'remote_page.dart';
 import 'skin_page.dart';
 import '../../core/theme/skin_manager.dart';
 import 'tag_page.dart';
@@ -210,6 +211,23 @@ class _SettingsPageState extends State<SettingsPage> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => const OnboardingPage(),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.lan_outlined, color: Colors.blue),
+              title: const Text('远程访问'),
+              subtitle: const Text('手机连接电脑：填写地址与令牌'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const RemotePage(),
                   ),
                 );
               },

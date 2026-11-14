@@ -4,6 +4,7 @@ library;
 
 import '../core/database/app_database.dart';
 import '../core/di/port_registry.dart';
+import '../core/remote/remote_server.dart';
 import '../core/utils/app_logger.dart';
 import '../modules/attachment/attachment_module.dart';
 import '../modules/backup/backup_module.dart';
@@ -36,6 +37,13 @@ Future<AppDatabase> bootstrap() async {
     'Bootstrap',
     '装配完成，已注册端口: ${PortRegistry.instance.registeredTypes}',
   );
+
+  // 桌面端按配置启动远程服务，失败不应影响 App 使用。
+  try {
+    await RemoteServer.instance.startIfEnabled(db);
+  } catch (e, st) {
+    AppLogger.error('Bootstrap', '远程服务启动失败', e, st);
+  }
 
   return db;
 }
