@@ -1,188 +1,195 @@
-![Flutter](https://img.shields.io/badge/Flutter-3.47-blue?logo=flutter)
-![Dart](https://img.shields.io/badge/Dart-3.13-blue?logo=dart)
-![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey?logo=windows)
-![License](https://img.shields.io/badge/License-MIT-green)
-# 个人物品管理系统
+<div align="center">
+<img src="docs/images/banner.jpg" alt="Personal Inventory" width="100%">
 
-Flutter + SQLite 桌面应用。本地优先、单用户、架构解耦、强注释。
+# Personal Inventory · 个人物品管理系统
 
-## 环境要求
+**把家里的每一件东西，记在清楚的位置、分类和状态里。**
 
-- Flutter 3.47+（stable channel）
-- Visual Studio 2022+（含"使用 C++ 的桌面开发"工作负载）
-- Windows 10/11 64 位
+从一本书、一支笔到整个宿舍的物品，个人物品管理系统帮你把「有什么、在哪里、有多少、什么状态」一次理清。
 
-### 环境搭建
+[![Flutter](https://img.shields.io/badge/Flutter-3.47-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.13-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows11&logoColor=white)]()
+[![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)]()
+[![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org)
+[![Material 3](https://img.shields.io/badge/Material%203-757575?logo=materialdesign&logoColor=white)](https://m3.material.io)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+</div>
+
+---
+
+## ✨ 为什么选择它
+
+- 🏠 **本地优先**：数据保存在自己的电脑里，基于 SQLite，离线可用
+- 🗂 **结构化管理**：位置树 × 分类树 × 多标签 × 可自定义状态，物品再多也有条理
+- 🔎 **联想录入，少打字**：内置 3400+ 词条、17 个大类，边用边学你的物品名称
+- 📊 **数据仪表盘**：总览、分类与状态分布、价值趋势、位置与标签排行、到期提醒
+- 🎨 **个性化外观**：跟随系统 / 浅色 / 深色，搭配 6 套 Material 3 配色
+- 📱 **手机远程访问**：Android 手机连接电脑，随时查看和操作电脑上的物品数据
+- 💾 **数据自己掌握**：一键导出 JSON 备份，随时恢复
+
+---
+
+## 🖼️ 界面预览
+
+| 物品管理 | 位置树 |
+| --- | --- |
+| <img src="docs/images/items.png" alt="物品管理" width="100%"> | <img src="docs/images/locations.png" alt="位置树" width="100%"> |
+| **联想录入** | **统计仪表盘** |
+| <img src="docs/images/suggest.png" alt="联想录入" width="100%"> | <img src="docs/images/dashboard.png" alt="统计仪表盘" width="100%"> |
+| **设置与个性化** | **远程访问** |
+| <img src="docs/images/settings.png" alt="设置与个性化" width="100%"> | 手机端填写电脑地址与访问令牌，直接使用电脑上的数据 |
+
+---
+
+## 🚀 快速开始
+
+### 下载即用
+
+| 平台 | 获取方式 | 使用说明 |
+| --- | --- | --- |
+| **Windows** | 从 [GitHub Releases](https://github.com/Banyan-leaf/my_inventory/releases) 下载 Windows 包 | 解压整个目录后双击 `my_inventory.exe`，无需安装 Flutter |
+| **Android** | 从 [GitHub Releases](https://github.com/Banyan-leaf/my_inventory/releases) 下载 APK | 安装后可直接使用本地数据，也可连接电脑远程访问 |
+
+> Windows 包需要解压后保持目录完整（不要只复制 exe）。
+> 手机连接电脑：电脑端在「设置 → 远程访问」启用服务，手机端在「设置 → 远程访问」填写地址与访问令牌。
+
+### 从源码运行
+
+环境要求：
+
+- Flutter 3.47+（Dart 3.13+）
+- Windows：Visual Studio 2022+，勾选「使用 C++ 的桌面开发」
+- Android：Android SDK 与 JDK 17
 
 ```powershell
-mkdir C:\dev
-cd C:\dev
-git clone https://github.com/flutter/flutter.git -b stable --depth 1
-
-[System.Environment]::SetEnvironmentVariable(
-  'Path',
-  [System.Environment]::GetEnvironmentVariable('Path','User') + ';C:\dev\flutter\bin',
-  'User'
-)
-[System.Environment]::SetEnvironmentVariable('PUB_HOSTED_URL','https://pub.flutter-io.cn','User')
-[System.Environment]::SetEnvironmentVariable('FLUTTER_STORAGE_BASE_URL','https://storage.flutter-io.cn','User')
-
-# 重开 PowerShell
-flutter doctor
-构建与运行
-powershell
-cd C:\dev\projects\my_inventory
-
 flutter pub get
 flutter analyze
-flutter run -d windows                    # 开发调试
-flutter build windows --release           # 发布构建
-Release 产物：build\windows\x64\runner\Release\my_inventory.exe
 
-数据位置
-数据库：%USERPROFILE%\Documents\inventory.db
-
-附件：%USERPROFILE%\Documents\my_inventory_photos\
-
-备份：%USERPROFILE%\Documents\inventory_backup_*.json
-
-架构
-六边形（端口-适配器）架构 + 模块化单体。
-
-text
-lib/
-├── app/         应用层（UI + 跨模块用例）
-├── core/        基础设施（DI、数据库、主题、错误）
-└── modules/     业务模块
-    ├── location/     位置树
-    ├── category/     分类
-    ├── tag/          标签
-    ├── event/        事件时间线
-    ├── item/         物品
-    ├── attachment/   附件
-    ├── suggestion/   联想词库
-    ├── stats/        统计聚合
-    └── backup/       导入导出
-每个模块内部：
-
-text
-xxx/
-├── domain/
-│   ├── entities/     实体
-│   └── ports/        契约
-├── data/
-│   ├── dao/          SQL
-│   └── port/         实现
-└── xxx_module.dart   装配入口
-解耦规则
-模块间只能通过 PortRegistry.instance.resolve<XxxPort>() 通信
-
-表归属唯一模块，跨模块访问走 Port
-
-domain 层不依赖 Flutter / dart:io
-
-端口注册集中在 bootstrap.dart
-
-backup 是唯一直接操作所有表的例外
-
-端口清单
-端口	模块	依赖
-LocationPort	location	无
-CategoryPort	category	无
-TagPort	tag	无
-EventPort	event	无
-ItemPort	item	Location / Category / Event
-AttachmentPort	attachment	无
-SuggestionPort	suggestion	Item
-StatsPort	stats	Item / Location / Category
-BackupPort	backup	无（直连 DB）
-数据库表
-表	归属	说明
-location	location	位置树
-category	category	分类树
-tag	tag	标签
-item_tag	tag	物品-标签多对多
-event	event	事件时间线
-item	item	物品主表
-attachment	attachment	附件元数据
-candidate	suggestion	候选词
-candidate_item	suggestion	候选词-物品多对多
-当前 schema 版本：v8
-
-依赖版本锁定
-关键包使用精确版本号，避免自动升级引入问题：
-
-yaml
-dependencies:
-  sqflite: 2.3.3
-  sqflite_common_ffi: 2.3.2
-  path_provider: 2.1.4
-  ...
-
-dependency_overrides:
-  path_provider: 2.1.4
-  path_provider_foundation: 2.4.1
-  sqflite: 2.3.3
-  sqflite_common_ffi: 2.3.2
-不要删除 dependency_overrides。它们防止 Release 构建失败。
-
-添加新模块
-建目录 lib/modules/xxx/{domain/{entities,ports},data/{dao,port}}
-
-写 6 个文件：entity / 对外 Port / 对内 Repo / Dao / PortImpl / Module
-
-app_database.dart 的 _schema 加建表 SQL，_dropAll 加 DROP
-
-schemaVersion +1（触发重建）
-
-bootstrap.dart 加 XxxModule.register(db)
-
-分享给他人
+# Windows 桌面端
+flutter run -d windows
 flutter build windows --release
 
-打包 build\windows\x64\runner\Release\ 整个目录
+# Android 手机端
+flutter run -d <设备ID>
+flutter build apk --release
+```
 
-对方解压后双击 exe 即可，无需安装 Flutter / VS
+构建产物：
 
-已知限制
-Web 端不支持
+- Windows：`build\windows\x64\runner\Release\my_inventory.exe`
+- Android：`build\app\outputs\flutter-apk\app-release.apk`
 
-schema 变更会清空数据（无 migration）
+---
 
-单用户，无云同步
+## 📖 使用指南
 
-附件图片上传 UI 未实现（Port 层已就绪）
+### 1. 物品管理
 
-借出 / 提醒模块数据模型已预留，UI 未实现
+- **列表视图**：物品按分类树分组展示，子分类可以折叠；顶部搜索框支持按物品名称或别名搜索
+- **物品卡片**：显示物品名称、状态徽章、位置路径和彩色标签
+- **新建 / 编辑物品**：点击右下角 `+` 新建；点击物品进入编辑。可填写：
+  - 名称、别名（逗号分隔）、数量与单位
+  - 分类、位置、状态、价格（CNY）
+  - 购买日期、保修到期、过期日期
+  - 备注、多个标签
+- **快捷创建**：编辑页里可直接新建分类与标签，无需离开当前操作
+- **多选批量操作**：右上角进入多选模式，可批量修改状态、批量修改分类、批量删除
 
-开发注意事项
-不要：
+默认提供 6 种物品状态：**在库、借出、维修、丢失、丢弃、耗尽**。
 
-开 flutter config --enable-native-assets（会引入 iOS 依赖问题）
+### 2. 位置管理
 
-在 C++ / RC 文件里写中文（MSVC 按 GBK 解析必乱码）
+- **无限层级**：位置树可以按「家 → 宿舍 → 书桌 → 抽屉」自由嵌套
+- **数量统计**：每个位置右侧显示该位置下（含所有子位置）的物品数量与本层数量
+- **位置操作**：右下角 `+` 新增位置；点击位置查看其中的物品，并可对物品批量改状态、移动、删除
+- **树的管理**：可新增子位置、重命名、删除；支持排序模式和批量移动、批量删除
 
-用 Set-Content / Out-File 写 Dart 文件（可能带 BOM）
+### 3. 联想录入
 
-加 dependency_overrides 除非明确知道在做什么
+- **快速联想**：输入关键词（如「灯」），从内置词库中匹配候选词
+- **未录入词条**：点击即可直接创建为新物品
+- **已录入词条**：点击弹出菜单，可查看已有物品、继续创建、管理关联
+- **越用越顺手**：新建物品后可将其加入联想词库并归入大类；「学习提醒」可在设置中开关
+- **词库管理**（右上角词库图标）：
+  - 搜索、按大类筛选、按「全部 / 已录入 / 未录入」筛选
+  - 新增、编辑、删除词条；多选批量改大类、批量删除
+  - 导入 txt、导出 txt、导出为 Dart 源码
+  - 按权重（命中次数）或按名称排序
+  - 大类的新建、重命名、删除
 
-要：
+### 4. 统计仪表盘
 
-关键包用精确版本号，不用 ^
+- **总览卡片**：物品总数、总价值（CNY）、借出中、即将到期
+- **分类分布**：以饼图呈现各分类物品占比
+- **状态分布**：以饼图呈现各状态物品占比
+- **价值趋势**：按购买日期累计物品价值，展示折线趋势
+- **位置分布**：按物品数量对位置排行
+- **标签分布**：按挂载物品数量对标签排行
+- **到期提醒**：汇总 30 天内到期的保修、过期物品，并单列已过期项
 
-每周跑一次 flutter build windows --release
+### 5. 设置与个性化
 
-pubspec.lock 提交到 git
+- **新手指引**：15 页图文引导，从基础概念到进阶用法
+- **外观**：跟随系统、浅色、深色，重启后保持选择
+- **皮肤**：默认青、灵梦红、早苗绿、莎莎黄、姆Q紫、小伞蓝
+- **分类管理**：树形分类的新增、编辑名称与父分类、批量改父分类、批量删除
+- **状态管理**：新增状态、修改名称与颜色、删除状态；删除时可把物品迁移到其他状态
+- **标签管理**：新增、改名、改颜色、删除
+- **学习提醒**：控制新建物品后是否弹出「加入词库」提示
+- **导出到 JSON / 从 JSON 恢复**：完整备份与恢复所有业务数据
 
-用 .NET 方式写文件：[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))
+### 6. 手机远程访问
 
-许可
-MIT License
+手机端与电脑端通过局域网或 Tailscale 互通，**数据始终保存在电脑上**。
 
-生成于 2026-09-16
+1. 在电脑端打开「设置 → 远程访问」，开启「启用远程服务」（默认端口 `8787`）
+2. 复制页面显示的**访问令牌**，以及与本机网络匹配的**本机地址**（如 `192.168.x.x` 或 Tailscale 地址）
+3. 在手机端打开「设置 → 远程访问」，填写地址与令牌，点击**测试连接**
+4. 保存后开启「使用电脑上的数据」，重启 App 生效
+5. 若电脑首次弹出防火墙提示，请允许该应用访问网络
 
-## License
+手机端的读写请求会转发到电脑端的 SQLite 并直接操作同一份数据；连接失败时会回退到手机本地数据库。
+
+---
+
+## 💾 数据与备份
+
+| 数据 | 位置 |
+| --- | --- |
+| 数据库 | `文档目录/inventory.db` |
+| 附件目录 | `文档目录/my_inventory_photos/` |
+| 备份文件 | `文档目录/inventory_backup_*.json` |
+
+在「设置」中点击**导出到 JSON** 会把全部业务表保存为一个带时间戳的备份文件；点击**从 JSON 恢复**会**覆盖当前所有数据**，恢复前请先备份。
+
+---
+
+## 🧱 技术栈与架构
+
+- **UI**：Flutter 3 + Material 3，变量明暗主题（色相由种子色生成完整配色）
+- **状态与数据**：SQLite（`sqflite` / `sqflite_common_ffi`），Riverpod，`shared_preferences`
+- **图表**：`fl_chart`
+- **远程访问**：基于 `dart:io` 的轻量 HTTP 服务与 SQL 代理客户端，请求头 `x-token` 鉴权
+- **架构**：六边形（端口-适配器）架构 + 模块化单体，模块之间只通过 `PortRegistry` 通信
+
+```text
+lib/
+├── app/         应用层（UI、跨模块用例、启动装配）
+├── core/        基础设施（DI、数据库、主题、远程访问、刷新通知）
+└── modules/     业务模块
+    ├── item/ location/ category/ tag/ status/
+    ├── suggestion/ stats/ backup/ attachment/ event/
+    └── ...
+```
+
+更完整的目录、表结构与模块说明见 [STRUCTURE.md](STRUCTURE.md)。
+
+---
+
+## 📄 License
 
 本项目采用 [MIT License](LICENSE) 开源。
 
-Copyright (c) 2026 Banyan-leaf
+Copyright (c) 2026 [Banyan-leaf](https://github.com/Banyan-leaf)
