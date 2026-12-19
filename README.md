@@ -13,7 +13,7 @@
 [![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)]()
 [![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org)
 [![Material 3](https://img.shields.io/badge/Material%203-757575?logo=materialdesign&logoColor=white)](https://m3.material.io)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 </div>
 
@@ -190,6 +190,6 @@ lib/
 
 ## 📄 License
 
-本项目采用 [MIT License](LICENSE) 开源。
+本项目采用 [Apache License 2.0](LICENSE) 开源。
 
 Copyright (c) 2026 [Banyan-leaf](https://github.com/Banyan-leaf)
