@@ -4,6 +4,7 @@
 .pub-cache/
 .pub/
 build/
+dist/
 .flutter-plugins
 .flutter-plugins-dependencies
 *.iml
