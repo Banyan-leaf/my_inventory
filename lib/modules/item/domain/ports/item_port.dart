@@ -85,6 +85,11 @@ abstract class ItemPort {
   /// 更新物品。以 item.id 为准。
   Future<void> update(Item item);
 
+  /// 只修改物品名称，保留其他字段不变。
+  ///
+  /// 供列表长按菜单的快捷重命名使用；名称会去除首尾空白，空名称抛校验异常。
+  Future<void> rename({required int id, required String name});
+
   /// 软删除。写入 deleted_at，不物理删除。
   Future<void> softDelete(int id);
 
@@ -104,18 +109,12 @@ abstract class ItemPort {
   ///
   /// [toLocationId] 为 null 表示"未分类"：清除位置（location_id 置空）。
   /// 副作用：更新 item.location_id + 写入 move 事件。
-  Future<void> changeLocation({
-    required int itemId,
-    int? toLocationId,
-  });
+  Future<void> changeLocation({required int itemId, int? toLocationId});
 
   /// 变更物品状态。
   ///
   /// 副作用：按状态映射写入对应事件。
-  Future<void> changeStatus({
-    required int itemId,
-    required String status,
-  });
+  Future<void> changeStatus({required int itemId, required String status});
 
   /// 批量变更物品状态。
   ///

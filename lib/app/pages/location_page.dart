@@ -12,6 +12,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/di/port_registry.dart';
 import '../../core/refresh/app_refresh.dart';
+import '../../core/tutorial/tutorial_anchors.dart';
+import '../../core/tutorial/tutorial_controller.dart';
+import '../../core/tutorial/tutorial_models.dart';
 import '../../modules/item/domain/ports/item_port.dart';
 import '../../modules/status/domain/entities/item_status.dart';
 import '../../modules/status/domain/ports/status_port.dart';
@@ -31,6 +34,7 @@ class LocationPage extends StatefulWidget {
 }
 
 class _LocationPageState extends State<LocationPage> {
+  final ScrollController _scrollCtrl = ScrollController();
   List<LocationNode> _roots = const [];
   Map<int, int> _directCounts = const {};
   Map<int, int> _subtreeCounts = const {};
@@ -55,8 +59,7 @@ class _LocationPageState extends State<LocationPage> {
   LocationPort get _locationPort =>
       PortRegistry.instance.resolve<LocationPort>();
   ItemPort get _itemPort => PortRegistry.instance.resolve<ItemPort>();
-  StatusPort get _statusPort =>
-      PortRegistry.instance.resolve<StatusPort>();
+  StatusPort get _statusPort => PortRegistry.instance.resolve<StatusPort>();
   TagPort get _tagPort => PortRegistry.instance.resolve<TagPort>();
 
   @override
@@ -69,6 +72,7 @@ class _LocationPageState extends State<LocationPage> {
   @override
   void dispose() {
     AppRefresh.instance.removeListener(_onRefresh);
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -105,6 +109,7 @@ class _LocationPageState extends State<LocationPage> {
         collectPaths(n.children);
       }
     }
+
     collectPaths(roots);
 
     final subtree = <int, int>{};
@@ -157,6 +162,46 @@ class _LocationPageState extends State<LocationPage> {
       if (_selected.isEmpty && _selecting) _selecting = false;
       _loading = false;
     });
+    _revealTutorialLocationIfNeeded();
+  }
+
+  void _revealTutorialLocationIfNeeded() {
+    final tutorial = TutorialController.instance;
+    final targetId = tutorial.targetLocationId;
+    if (!tutorial.isRunning || targetId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToTutorialLocation(targetId);
+    });
+  }
+
+  Future<void> _scrollToTutorialLocation(int targetId) async {
+    final tutorial = TutorialController.instance;
+    // 新位置追加在树末尾；与物品页相同，反复追踪更新后的最大滚动范围。
+    for (var attempt = 0; attempt < 12; attempt++) {
+      if (!mounted ||
+          !tutorial.isRunning ||
+          tutorial.targetLocationId != targetId) {
+        return;
+      }
+      final rowContext = TutorialAnchors.locationRowKey(targetId)
+          .currentContext;
+      if (rowContext != null) {
+        if (!rowContext.mounted) return;
+        await Scrollable.ensureVisible(
+          rowContext,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          alignment: 0.45,
+        );
+        return;
+      }
+      if (!_scrollCtrl.hasClients ||
+          !_scrollCtrl.position.hasContentDimensions) {
+        return;
+      }
+      _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   // ---------- 位置多选 ----------
@@ -166,6 +211,15 @@ class _LocationPageState extends State<LocationPage> {
       _selecting = !_selecting;
       if (!_selecting) _selected.clear();
     });
+    final tutorial = TutorialController.instance;
+    if (_selecting) {
+      tutorial.signal(TutorialSignal.locationsSelectModeEntered);
+    } else {
+      tutorial.signal(TutorialSignal.locationsSelectModeExited);
+      if (tutorial.currentStepId == 'locationsChoose') {
+        tutorial.goToStep('locationsEnterMulti');
+      }
+    }
   }
 
   void _toggleSelect(int id) {
@@ -176,6 +230,10 @@ class _LocationPageState extends State<LocationPage> {
         _selected.add(id);
       }
     });
+    TutorialController.instance.signal(
+      TutorialSignal.locationSelectionChanged,
+      count: _selected.length,
+    );
   }
 
   void _selectAllVisible() {
@@ -199,7 +257,7 @@ class _LocationPageState extends State<LocationPage> {
 
     final message = willOrphan > 0
         ? '确定删除选中的 $n 个位置吗？\n\n'
-            '其中 $willOrphan 个位置有子位置，子位置不会被删除，会移到根。'
+              '其中 $willOrphan 个位置有子位置，子位置不会被删除，会移到根。'
         : '确定删除选中的 $n 个位置吗？';
 
     final ok = await showDialog<bool>(
@@ -308,6 +366,7 @@ class _LocationPageState extends State<LocationPage> {
         walk(n.children);
       }
     }
+
     walk(_roots);
     return result;
   }
@@ -315,18 +374,45 @@ class _LocationPageState extends State<LocationPage> {
   // ---------- 单条 CRUD ----------
 
   Future<void> _add({int? parentId}) async {
+    final tutorial = TutorialController.instance;
+    if (parentId == null) {
+      tutorial.signal(TutorialSignal.locationAddDialogOpened);
+    }
     final name = await _prompt('新增位置', '请输入名称');
-    if (name == null || name.trim().isEmpty) return;
-    await _locationPort.create(
+    if (!mounted) return;
+    if (name == null || name.trim().isEmpty) {
+      if (parentId == null &&
+          (tutorial.currentStepId == 'locationsAddName' ||
+              tutorial.currentStepId == 'locationsAddConfirm')) {
+        tutorial.goToStep('locationsAdd');
+      }
+      return;
+    }
+    final id = await _locationPort.create(
       Location(name: name.trim(), parentId: parentId),
     );
+    if (!mounted) return;
+    if (parentId == null) {
+      tutorial.signal(TutorialSignal.locationCreated, value: id);
+    }
     AppRefresh.instance.bump();
   }
 
   Future<void> _rename(LocationNode node) async {
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.locationRenameDialogOpened);
     final name = await _prompt('重命名', '请输入新名称', initial: node.name);
-    if (name == null || name.trim().isEmpty) return;
+    if (!mounted) return;
+    if (name == null || name.trim().isEmpty) {
+      if (tutorial.currentStepId == 'locationsRenameField' ||
+          tutorial.currentStepId == 'locationsRenameConfirm') {
+        tutorial.goToStep('locationsLongPress');
+      }
+      return;
+    }
     await _locationPort.rename(id: node.id, name: name.trim());
+    if (!mounted) return;
+    tutorial.signal(TutorialSignal.locationRenamed, value: name.trim());
     AppRefresh.instance.bump();
   }
 
@@ -355,27 +441,43 @@ class _LocationPageState extends State<LocationPage> {
 
   Future<String?> _prompt(String title, String hint, {String? initial}) {
     final ctrl = TextEditingController(text: initial);
+    final tutorial = TutorialController.instance;
+    final isRename = initial != null;
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: InputDecoration(hintText: hint),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
+      builder: (ctx) {
+        void submit() {
+          if (ctrl.text.trim().isNotEmpty) Navigator.pop(ctx, ctrl.text);
+        }
+
+        return AlertDialog(
+          title: Text(title),
+          content: TextField(
+            key: TutorialAnchors.dialogTextField,
+            controller: ctrl,
+            autofocus: true,
+            onChanged: (value) => tutorial.signal(
+              isRename
+                  ? TutorialSignal.locationRenameTextChanged
+                  : TutorialSignal.locationAddTextChanged,
+              value: value,
+            ),
+            decoration: InputDecoration(hintText: hint),
+            onSubmitted: (_) => submit(),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: TutorialAnchors.dialogConfirmButton,
+              onPressed: submit,
+              child: const Text('确定'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -472,8 +574,7 @@ class _LocationPageState extends State<LocationPage> {
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(dctx, true),
-                    style:
-                        FilledButton.styleFrom(backgroundColor: Colors.red),
+                    style: FilledButton.styleFrom(backgroundColor: Colors.red),
                     child: const Text('删除'),
                   ),
                 ],
@@ -490,9 +591,8 @@ class _LocationPageState extends State<LocationPage> {
             Navigator.pop(sheetCtx);
             AppRefresh.instance.bump();
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('已删除 $n 件物品')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text('已删除 $n 件物品')));
             }
           }
 
@@ -514,15 +614,13 @@ class _LocationPageState extends State<LocationPage> {
               Navigator.pop(sheetCtx);
               AppRefresh.instance.bump();
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('状态已更新')),
-                );
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('状态已更新')));
               }
             } catch (e) {
               if (!sheetCtx.mounted) return;
-              ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                SnackBar(content: Text('修改失败：$e')),
-              );
+              ScaffoldMessenger.of(sheetCtx)
+                  .showSnackBar(SnackBar(content: Text('修改失败：$e')));
             }
           }
 
@@ -651,7 +749,10 @@ class _LocationPageState extends State<LocationPage> {
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          Icon(Icons.place_outlined, color: Theme.of(context).colorScheme.primary),
+          Icon(
+            Icons.place_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -668,11 +769,8 @@ class _LocationPageState extends State<LocationPage> {
                   selecting
                       ? '已选 ${selected.length} / ${items.length}'
                       : '本层 ${_directCounts[node.id] ?? 0} 件'
-                          ' · 子树共 ${items.length} 件',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey,
-                  ),
+                            ' · 子树共 ${items.length} 件',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
             ),
@@ -681,9 +779,7 @@ class _LocationPageState extends State<LocationPage> {
             if (selecting)
               TextButton(
                 onPressed: onToggleAll,
-                child: Text(
-                  selected.length == items.length ? '取消全选' : '全选',
-                ),
+                child: Text(selected.length == items.length ? '取消全选' : '全选'),
               )
             else
               IconButton(
@@ -709,9 +805,7 @@ class _LocationPageState extends State<LocationPage> {
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.primaryContainer,
         border: Border(
-          top: BorderSide(
-            color: Colors.grey.withValues(alpha: 0.2),
-          ),
+          top: BorderSide(color: Colors.grey.withValues(alpha: 0.2)),
         ),
       ),
       child: Row(
@@ -838,24 +932,15 @@ class _LocationPageState extends State<LocationPage> {
           ),
         ),
         color: selecting && isSelected
-            ? Theme.of(context)
-                .colorScheme
-                .primaryContainer
-                .withValues(alpha: 0.4)
+            ? Theme.of(context).colorScheme.primaryContainer
+                  .withValues(alpha: 0.4)
             : null,
       ),
       child: ListTile(
         dense: true,
         leading: selecting
-            ? Checkbox(
-                value: isSelected,
-                onChanged: (_) => onToggle(it.id),
-              )
-            : Icon(
-                Icons.inventory_2_outlined,
-                size: 20,
-                color: accentColor,
-              ),
+            ? Checkbox(value: isSelected, onChanged: (_) => onToggle(it.id))
+            : Icon(Icons.inventory_2_outlined, size: 20, color: accentColor),
         title: Text(
           it.name,
           style: TextStyle(
@@ -885,8 +970,7 @@ class _LocationPageState extends State<LocationPage> {
                   spacing: 4,
                   runSpacing: 4,
                   children: [
-                    for (final t in _tagsByItem[it.id]!)
-                      _sheetTagChip(t),
+                    for (final t in _tagsByItem[it.id]!) _sheetTagChip(t),
                   ],
                 ),
               ],
@@ -903,9 +987,7 @@ class _LocationPageState extends State<LocationPage> {
           Navigator.pop(sheetCtx);
           final changed = await Navigator.push<bool>(
             context,
-            MaterialPageRoute(
-              builder: (_) => ItemEditPage(itemId: it.id),
-            ),
+            MaterialPageRoute(builder: (_) => ItemEditPage(itemId: it.id)),
           );
           if (changed == true) {
             AppRefresh.instance.bump();
@@ -1054,8 +1136,7 @@ class _LocationPageState extends State<LocationPage> {
                   ),
                   FilledButton(
                     onPressed: () => Navigator.pop(dctx, true),
-                    style:
-                        FilledButton.styleFrom(backgroundColor: Colors.red),
+                    style: FilledButton.styleFrom(backgroundColor: Colors.red),
                     child: const Text('删除'),
                   ),
                 ],
@@ -1072,9 +1153,8 @@ class _LocationPageState extends State<LocationPage> {
             Navigator.pop(sheetCtx);
             AppRefresh.instance.bump();
             if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('已删除 $n 件物品')),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text('已删除 $n 件物品')));
             }
           }
 
@@ -1145,15 +1225,13 @@ class _LocationPageState extends State<LocationPage> {
               Navigator.pop(sheetCtx);
               AppRefresh.instance.bump();
               if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('状态已更新')),
-                );
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('状态已更新')));
               }
             } catch (e) {
               if (!sheetCtx.mounted) return;
-              ScaffoldMessenger.of(sheetCtx).showSnackBar(
-                SnackBar(content: Text('修改失败：$e')),
-              );
+              ScaffoldMessenger.of(sheetCtx)
+                  .showSnackBar(SnackBar(content: Text('修改失败：$e')));
             }
           }
 
@@ -1200,9 +1278,7 @@ class _LocationPageState extends State<LocationPage> {
                             TextButton(
                               onPressed: toggleAll,
                               child: Text(
-                                selected.length == items.length
-                                    ? '取消全选'
-                                    : '全选',
+                                selected.length == items.length ? '取消全选' : '全选',
                               ),
                             )
                           else
@@ -1238,17 +1314,16 @@ class _LocationPageState extends State<LocationPage> {
                               return Container(
                                 color: selecting && isSelected
                                     ? Theme.of(context)
-                                        .colorScheme
-                                        .primaryContainer
-                                        .withValues(alpha: 0.4)
+                                          .colorScheme
+                                          .primaryContainer
+                                          .withValues(alpha: 0.4)
                                     : null,
                                 child: ListTile(
                                   dense: true,
                                   leading: selecting
                                       ? Checkbox(
                                           value: isSelected,
-                                          onChanged: (_) =>
-                                              toggleOne(it.id),
+                                          onChanged: (_) => toggleOne(it.id),
                                         )
                                       : Icon(
                                           Icons.inventory_2_outlined,
@@ -1271,8 +1346,7 @@ class _LocationPageState extends State<LocationPage> {
                                       return;
                                     }
                                     Navigator.pop(sheetCtx);
-                                    final changed =
-                                        await Navigator.push<bool>(
+                                    final changed = await Navigator.push<bool>(
                                       context,
                                       MaterialPageRoute(
                                         builder: (_) =>
@@ -1295,9 +1369,7 @@ class _LocationPageState extends State<LocationPage> {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .primaryContainer,
+                        color: Theme.of(context).colorScheme.primaryContainer,
                         border: Border(
                           top: BorderSide(
                             color: Colors.grey.withValues(alpha: 0.2),
@@ -1314,17 +1386,13 @@ class _LocationPageState extends State<LocationPage> {
                           const SizedBox(width: 4),
                           Text(
                             '已选 ${selected.length} / ${items.length}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w500),
                           ),
                           const Spacer(),
                           TextButton.icon(
                             icon: const Icon(Icons.flag_outlined, size: 18),
                             label: const Text('改状态'),
-                            onPressed: selected.isEmpty
-                                ? null
-                                : doBulkStatus,
+                            onPressed: selected.isEmpty ? null : doBulkStatus,
                           ),
                           TextButton.icon(
                             icon: const Icon(
@@ -1332,8 +1400,7 @@ class _LocationPageState extends State<LocationPage> {
                               size: 18,
                             ),
                             label: const Text('移动'),
-                            onPressed:
-                                selected.isEmpty ? null : doBulkMove,
+                            onPressed: selected.isEmpty ? null : doBulkMove,
                           ),
                           TextButton.icon(
                             icon: const Icon(Icons.delete_outline, size: 18),
@@ -1341,8 +1408,7 @@ class _LocationPageState extends State<LocationPage> {
                             style: TextButton.styleFrom(
                               foregroundColor: Colors.red,
                             ),
-                            onPressed:
-                                selected.isEmpty ? null : doBulkDelete,
+                            onPressed: selected.isEmpty ? null : doBulkDelete,
                           ),
                         ],
                       ),
@@ -1371,22 +1437,22 @@ class _LocationPageState extends State<LocationPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _roots.isEmpty && _unassignedItems.isEmpty
-                    ? const Center(
-                        child: Text('暂无位置，点右下角 + 添加"家"'),
-                      )
-                    : ListView(
-                        children: [
-                          for (final n in _roots) _buildNode(n, 0),
-                          if (!_selecting) _buildUnassignedNode(),
-                          const SizedBox(height: 80),
-                        ],
-                      ),
+                ? const Center(child: Text('暂无位置，点右下角 + 添加"家"'))
+                : ListView(
+                    controller: _scrollCtrl,
+                    children: [
+                      for (final n in _roots) _buildNode(n, 0),
+                      if (!_selecting) _buildUnassignedNode(),
+                      const SizedBox(height: 80),
+                    ],
+                  ),
           ),
         ],
       ),
       floatingActionButton: _selecting
           ? null
           : FloatingActionButton(
+              key: TutorialAnchors.locationsAddButton,
               onPressed: () => _add(),
               tooltip: '新增位置',
               child: const Icon(Icons.add),
@@ -1401,10 +1467,7 @@ class _LocationPageState extends State<LocationPage> {
       margin: const EdgeInsets.only(top: 8),
       decoration: BoxDecoration(
         border: Border(
-          top: BorderSide(
-            color: Colors.grey.withValues(alpha: 0.2),
-            width: 1,
-          ),
+          top: BorderSide(color: Colors.grey.withValues(alpha: 0.2), width: 1),
         ),
       ),
       child: InkWell(
@@ -1446,9 +1509,7 @@ class _LocationPageState extends State<LocationPage> {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .onSurfaceVariant
+                      color: Theme.of(context).colorScheme.onSurfaceVariant
                           .withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -1488,10 +1549,7 @@ class _LocationPageState extends State<LocationPage> {
           Expanded(
             child: Text(
               '点 ↑↓ 调整位置在同级中的顺序',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.amber[900],
-              ),
+              style: TextStyle(fontSize: 12, color: Colors.amber[900]),
             ),
           ),
         ],
@@ -1512,11 +1570,10 @@ class _LocationPageState extends State<LocationPage> {
           ),
           const Spacer(),
           TextButton(
-            onPressed:
-                _selected.length == total ? _clearSelection : _selectAllVisible,
-            child: Text(
-              _selected.length == total ? '取消全选' : '全选',
-            ),
+            onPressed: _selected.length == total
+                ? _clearSelection
+                : _selectAllVisible,
+            child: Text(_selected.length == total ? '取消全选' : '全选'),
           ),
         ],
       ),
@@ -1531,6 +1588,7 @@ class _LocationPageState extends State<LocationPage> {
     final selected = _selected.contains(node.id);
 
     return Column(
+      key: TutorialAnchors.locationRowKey(node.id),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         InkWell(
@@ -1542,10 +1600,8 @@ class _LocationPageState extends State<LocationPage> {
               : () => _showActions(node),
           child: Container(
             color: selected
-                ? Theme.of(context)
-                    .colorScheme
-                    .primaryContainer
-                    .withValues(alpha: 0.4)
+                ? Theme.of(context).colorScheme.primaryContainer
+                      .withValues(alpha: 0.4)
                 : null,
             padding: EdgeInsets.only(
               left: 12.0 + depth * 20,
@@ -1583,10 +1639,7 @@ class _LocationPageState extends State<LocationPage> {
                 const Icon(Icons.place_outlined, size: 20),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    node.name,
-                    style: const TextStyle(fontSize: 16),
-                  ),
+                  child: Text(node.name, style: const TextStyle(fontSize: 16)),
                 ),
                 if (_ordering) ...[
                   _orderButton(
@@ -1618,16 +1671,17 @@ class _LocationPageState extends State<LocationPage> {
     );
   }
 
-  Widget _orderButton({
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
+  Widget _orderButton({required IconData icon, required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(6),
       child: Padding(
         padding: const EdgeInsets.all(4),
-        child: Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+        child: Icon(
+          icon,
+          size: 22,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }
@@ -1680,9 +1734,8 @@ class _LocationPageState extends State<LocationPage> {
       AppRefresh.instance.bump();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('移动失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('移动失败：$e')));
     }
   }
 
@@ -1696,6 +1749,7 @@ class _LocationPageState extends State<LocationPage> {
           onPressed: _roots.isEmpty ? null : _toggleOrdering,
         ),
         IconButton(
+          key: TutorialAnchors.locationsMultiSelectButton,
           icon: const Icon(Icons.checklist),
           tooltip: '多选',
           onPressed: _roots.isEmpty ? null : _toggleSelecting,
@@ -1718,10 +1772,7 @@ class _LocationPageState extends State<LocationPage> {
       ),
       title: const Text('调整顺序'),
       actions: [
-        TextButton(
-          onPressed: _toggleOrdering,
-          child: const Text('完成'),
-        ),
+        TextButton(onPressed: _toggleOrdering, child: const Text('完成')),
         const SizedBox(width: 8),
       ],
     );
@@ -1730,6 +1781,7 @@ class _LocationPageState extends State<LocationPage> {
   AppBar _buildSelectAppBar() {
     return AppBar(
       leading: IconButton(
+        key: TutorialAnchors.locationsExitSelectButton,
         icon: const Icon(Icons.close),
         tooltip: '退出多选',
         onPressed: _toggleSelecting,
@@ -1751,6 +1803,7 @@ class _LocationPageState extends State<LocationPage> {
   }
 
   void _showActions(LocationNode node) {
+    TutorialController.instance.signal(TutorialSignal.locationActionsOpened);
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -1774,6 +1827,7 @@ class _LocationPageState extends State<LocationPage> {
               },
             ),
             ListTile(
+              key: TutorialAnchors.locationActionRename,
               leading: const Icon(Icons.edit),
               title: const Text('重命名'),
               onTap: () {

@@ -14,6 +14,9 @@ import '../../core/di/port_registry.dart';
 import '../../core/error/app_exception.dart';
 import '../../core/refresh/app_refresh.dart';
 import '../../core/settings/learning_settings.dart';
+import '../../core/tutorial/tutorial_anchors.dart';
+import '../../core/tutorial/tutorial_controller.dart';
+import '../../core/tutorial/tutorial_models.dart';
 import '../../core/utils/app_logger.dart';
 import 'widgets/learn_dialog.dart';
 import '../../modules/category/domain/entities/category.dart';
@@ -30,11 +33,7 @@ class ItemEditPage extends StatefulWidget {
   /// 新建模式下的预填名称。联想页跳转时传入。
   final String? initialName;
 
-  const ItemEditPage({
-    super.key,
-    this.itemId,
-    this.initialName,
-  });
+  const ItemEditPage({super.key, this.itemId, this.initialName});
 
   @override
   State<ItemEditPage> createState() => _ItemEditPageState();
@@ -148,12 +147,14 @@ class _ItemEditPageState extends State<ItemEditPage> {
   }
 
   Future<void> _pickDate(String which) async {
-    final initial = switch (which) {
-      'purchase' => _purchaseDate,
-      'warranty' => _warrantyUntil,
-      'expiry' => _expiryDate,
-      _ => null,
-    } ?? DateTime.now();
+    final initial =
+        switch (which) {
+          'purchase' => _purchaseDate,
+          'warranty' => _warrantyUntil,
+          'expiry' => _expiryDate,
+          _ => null,
+        } ??
+        DateTime.now();
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -229,9 +230,8 @@ class _ItemEditPageState extends State<ItemEditPage> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('创建失败：${e.message}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('创建失败：${e.message}')));
     }
   }
 
@@ -272,9 +272,8 @@ class _ItemEditPageState extends State<ItemEditPage> {
       });
     } on AppException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('创建失败：${e.message}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('创建失败：${e.message}')));
     }
   }
 
@@ -336,11 +335,18 @@ class _ItemEditPageState extends State<ItemEditPage> {
 
       if (!mounted) return;
       AppRefresh.instance.bump();
+      if (isNew) {
+        // 这是“保存成功”的真实业务信号，互动课程据此从录入推进到长按重命名。
+        TutorialController.instance.signal(
+          TutorialSignal.itemCreated,
+          value: targetItemId,
+        );
+      }
 
       // 学习机制：仅新建物品时弹。
       // 弹窗/偏好读取失败不能影响「保存已成功」这件事，
       // 否则页面会停在编辑页，用户再点保存就会重复创建。
-      if (isNew) {
+      if (isNew && !TutorialController.instance.isVisible) {
         try {
           final enabled = await LearningSettings.isEnabled();
           if (enabled && mounted) {
@@ -359,9 +365,8 @@ class _ItemEditPageState extends State<ItemEditPage> {
       Navigator.pop(context, true);
     } on AppException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('保存失败: ${e.message}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('保存失败: ${e.message}')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -374,6 +379,7 @@ class _ItemEditPageState extends State<ItemEditPage> {
         title: Text(isNew ? '新建物品' : '编辑物品'),
         actions: [
           TextButton(
+            key: TutorialAnchors.itemEditorSaveButton,
             onPressed: _saving ? null : _save,
             child: _saving
                 ? const SizedBox(
@@ -393,7 +399,12 @@ class _ItemEditPageState extends State<ItemEditPage> {
                 padding: const EdgeInsets.all(16),
                 children: [
                   TextFormField(
+                    key: TutorialAnchors.itemEditorNameField,
                     controller: _nameCtrl,
+                    onChanged: (value) => TutorialController.instance.signal(
+                      TutorialSignal.itemNameChanged,
+                      value: value,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '名称 *',
                       border: OutlineInputBorder(),
@@ -446,10 +457,14 @@ class _ItemEditPageState extends State<ItemEditPage> {
                           ),
                           items: [
                             const DropdownMenuItem(
-                                value: null, child: Text('未分类')),
+                              value: null,
+                              child: Text('未分类'),
+                            ),
                             for (final c in _categories)
                               DropdownMenuItem(
-                                  value: c.id, child: Text(c.name)),
+                                value: c.id,
+                                child: Text(c.name),
+                              ),
                           ],
                           onChanged: (v) => setState(() => _categoryId = v),
                         ),
@@ -497,8 +512,9 @@ class _ItemEditPageState extends State<ItemEditPage> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _priceCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: '价格 (CNY)',
                       border: OutlineInputBorder(),
@@ -578,9 +594,7 @@ class _ItemEditPageState extends State<ItemEditPage> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Expanded(
-            child: Text('$label: $text'),
-          ),
+          Expanded(child: Text('$label: $text')),
           TextButton(
             onPressed: () => _pickDate(which),
             child: const Text('选择'),

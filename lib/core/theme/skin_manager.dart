@@ -18,17 +18,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///如果你有幸看到这行注释，欢迎关注东方project。
 
 enum Skin {
-  defaultTeal('默认青', Color(0xFF00897B)),
+  ///天蓝色的冰精。
+  cirnoBlue('琪露诺蓝', Color(0xFF29B6F6)),
   reimuRed('灵梦红', Color(0xFFC62828)),
+
   ///赤 色 杀 人 魔
   sanaeGreen('早苗绿', Color(0xFF2E7D32)),
+
   ///教 你 画 星 星
   marisaYellow('莎莎黄', Color(0xFFFFC107)),
+
   ///金 发 小 女 孩（爱丽丝：？）
-  patchouliPurple('姆Q紫', Color(0xFF6A1B9A)),
-  ///不 动 的 大 图 书 馆
-  kogasaBlue('小伞蓝', Color(0xFF87CEFA));
-  ///一点都不吓人呢（笑）
+  patchouliPurple('姆Q紫', Color(0xFF6A1B9A));
 
   const Skin(this.label, this.seedColor);
 
@@ -46,16 +47,16 @@ enum Skin {
 
   /// 预览色：深色模式下的近似背景色。
   Color get previewDark => ColorScheme.fromSeed(
-        seedColor: seedColor,
-        brightness: Brightness.dark,
-      ).surfaceContainerHighest;
+    seedColor: seedColor,
+    brightness: Brightness.dark,
+  ).surfaceContainerHighest;
 }
 
 /// 皮肤管理器。
 ///
 /// 生命周期：应用启动时 load()，与 App 同生命周期。
 class SkinManager extends ValueNotifier<Skin> {
-  SkinManager._() : super(Skin.defaultTeal);
+  SkinManager._() : super(Skin.cirnoBlue);
 
   static final SkinManager instance = SkinManager._();
 
@@ -65,13 +66,23 @@ class SkinManager extends ValueNotifier<Skin> {
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final name = prefs.getString(_prefKey);
-    if (name == null) return;
+    if (name == null) {
+      value = Skin.cirnoBlue;
+      return;
+    }
+    // 旧版默认青迁移到新的琪露诺蓝；已删除的小伞蓝也安全回落到默认皮肤。
+    if (name == 'defaultTeal' || name == 'kogasaBlue') {
+      value = Skin.cirnoBlue;
+      await prefs.setString(_prefKey, Skin.cirnoBlue.name);
+      return;
+    }
     for (final s in Skin.values) {
       if (s.name == name) {
         value = s;
         return;
       }
     }
+    value = Skin.cirnoBlue;
   }
 
   /// 设置并持久化。

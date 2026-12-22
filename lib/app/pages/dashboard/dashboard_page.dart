@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 
 import '../../../core/di/port_registry.dart';
 import '../../../core/refresh/app_refresh.dart';
+import '../../../core/tutorial/tutorial_anchors.dart';
+import '../../../core/tutorial/tutorial_controller.dart';
+import '../../../core/tutorial/tutorial_models.dart';
 import '../../../modules/stats/domain/entities/stats_data.dart';
 import '../../../modules/stats/domain/ports/stats_port.dart';
 import 'widgets/category_pie.dart';
@@ -87,6 +90,11 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _refreshFromUser() async {
+    await _load();
+    TutorialController.instance.signal(TutorialSignal.statsRefreshed);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -94,8 +102,9 @@ class _DashboardPageState extends State<DashboardPage> {
         title: const Text('数据仪表盘'),
         actions: [
           IconButton(
+            key: TutorialAnchors.statsRefreshButton,
             icon: const Icon(Icons.refresh),
-            onPressed: _load,
+            onPressed: _refreshFromUser,
             tooltip: '刷新',
           ),
         ],
@@ -107,7 +116,10 @@ class _DashboardPageState extends State<DashboardPage> {
               child: ListView(
                 padding: const EdgeInsets.all(12),
                 children: [
-                  OverviewCards(data: _overview),
+                  KeyedSubtree(
+                    key: TutorialAnchors.statsOverview,
+                    child: OverviewCards(data: _overview),
+                  ),
                   const SizedBox(height: 16),
                   _sectionTitle('分类分布'),
                   CategoryPie(slices: _categories),

@@ -11,9 +11,12 @@ import 'app/pages/items_page.dart';
 import 'app/pages/location_page.dart';
 import 'app/pages/settings_page.dart';
 import 'app/pages/suggest_page.dart';
+import 'app/widgets/tutorial_overlay.dart';
 import 'core/database/database_factory_setup.dart';
 import 'core/theme/skin_manager.dart';
 import 'core/theme/theme_manager.dart';
+import 'core/tutorial/tutorial_controller.dart';
+import 'core/tutorial/tutorial_models.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,11 +25,17 @@ Future<void> main() async {
   await ThemeManager.instance.load();
   await SkinManager.instance.load();
   await bootstrap();
-  runApp(const ProviderScope(child: MyApp()));
+  // 首次启动直接进入“亲手做一遍”的物品页课程；只自动出现一次。
+  final startInteractiveTutorial = await TutorialProgress.claimFirstRun();
+  runApp(
+    ProviderScope(child: MyApp(autoStartTutorial: startInteractiveTutorial)),
+  );
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool autoStartTutorial;
+
+  const MyApp({super.key, this.autoStartTutorial = false});
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +63,9 @@ class MyApp extends StatelessWidget {
                 ),
               ),
               themeMode: mode,
-              home: const HomeShell(),
+              builder: (context, child) =>
+                  TutorialOverlayHost(child: child ?? const SizedBox.shrink()),
+              home: HomeShell(autoStartTutorial: autoStartTutorial),
             );
           },
         );
@@ -64,7 +75,9 @@ class MyApp extends StatelessWidget {
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  final bool autoStartTutorial;
+
+  const HomeShell({super.key, this.autoStartTutorial = false});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -72,6 +85,41 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  int? _lastTutorialTab;
+
+  @override
+  void initState() {
+    super.initState();
+    TutorialController.instance.addListener(_onTutorialChanged);
+    if (widget.autoStartTutorial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          TutorialController.instance.start(TutorialTrackId.items);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    TutorialController.instance.removeListener(_onTutorialChanged);
+    super.dispose();
+  }
+
+  void _onTutorialChanged() {
+    if (!mounted) return;
+    final requested = TutorialController.instance.requestedTab;
+    if (requested == null) {
+      _lastTutorialTab = null;
+      return;
+    }
+    if (requested != _lastTutorialTab && requested != _index) {
+      _lastTutorialTab = requested;
+      setState(() => _index = requested);
+    } else {
+      _lastTutorialTab = requested;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -14,6 +14,9 @@ import 'package:flutter/material.dart';
 import '../../app/use_cases/create_item_from_candidate_use_case.dart';
 import '../../core/di/port_registry.dart';
 import '../../core/refresh/app_refresh.dart';
+import '../../core/tutorial/tutorial_anchors.dart';
+import '../../core/tutorial/tutorial_controller.dart';
+import '../../core/tutorial/tutorial_models.dart';
 import '../../modules/category/domain/ports/category_port.dart';
 import '../../modules/item/domain/ports/item_port.dart';
 import '../../modules/location/domain/ports/location_port.dart';
@@ -79,6 +82,7 @@ class _SuggestPageState extends State<SuggestPage> {
         walk(n.children);
       }
     }
+
     walk(tree);
 
     if (!mounted) return;
@@ -109,6 +113,9 @@ class _SuggestPageState extends State<SuggestPage> {
       _result = r;
       _loading = false;
     });
+    if (kw.isNotEmpty) {
+      TutorialController.instance.signal(TutorialSignal.suggestionResultsShown);
+    }
   }
 
   Future<void> _onCandidateTap(Candidate c) async {
@@ -120,8 +127,16 @@ class _SuggestPageState extends State<SuggestPage> {
   }
 
   Future<void> _createNew(Candidate c) async {
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.suggestionCreateDialogOpened);
     final name = await _promptName(c.word);
-    if (name == null || name.trim().isEmpty) return;
+    if (!mounted) return;
+    if (name == null || name.trim().isEmpty) {
+      if (tutorial.currentStepId == 'suggestConfirm') {
+        tutorial.goToStep('suggestPick');
+      }
+      return;
+    }
 
     try {
       final itemId = await CreateItemFromCandidateUseCase().execute(
@@ -129,21 +144,24 @@ class _SuggestPageState extends State<SuggestPage> {
         name: name.trim(),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已录入物品 #$itemId：${name.trim()}')),
-      );
+      tutorial.signal(TutorialSignal.suggestionItemCreated);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已录入物品 #$itemId：${name.trim()}')));
       AppRefresh.instance.bump();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('创建失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('创建失败：$e')));
     }
   }
 
   Future<void> _showActionSheet(Candidate c) async {
     final items = await _port.listLinkedItems(c.id!);
     if (!mounted) return;
+    TutorialController.instance.signal(
+      TutorialSignal.suggestionActionSheetOpened,
+    );
 
     final groupLabel = CandidateGroups.labelOf(c.groupName);
 
@@ -189,6 +207,7 @@ class _SuggestPageState extends State<SuggestPage> {
             ),
             const Divider(height: 1),
             ListTile(
+              key: TutorialAnchors.suggestCreateAnother,
               leading: const Icon(Icons.add_circle_outline),
               title: const Text('再创建一个'),
               subtitle: Text('新建一个叫"${c.word}"的物品'),
@@ -245,8 +264,7 @@ class _SuggestPageState extends State<SuggestPage> {
                     final it = items[i];
                     return ListTile(
                       dense: true,
-                      leading:
-                          const Icon(Icons.inventory_2_outlined, size: 20),
+                      leading: const Icon(Icons.inventory_2_outlined, size: 20),
                       title: Text(it.name),
                       subtitle: Text(
                         _itemSubtitle(it),
@@ -269,26 +287,22 @@ class _SuggestPageState extends State<SuggestPage> {
                           builder: (dctx) => AlertDialog(
                             title: const Text('解除关联'),
                             content: Text(
-                                '把物品 #${it.id} 从"${c.word}"中移除吗？\n（不会删除物品本身）'),
+                              '把物品 #${it.id} 从"${c.word}"中移除吗？\n（不会删除物品本身）',
+                            ),
                             actions: [
                               TextButton(
-                                onPressed: () =>
-                                    Navigator.pop(dctx, false),
+                                onPressed: () => Navigator.pop(dctx, false),
                                 child: const Text('取消'),
                               ),
                               FilledButton(
-                                onPressed: () =>
-                                    Navigator.pop(dctx, true),
+                                onPressed: () => Navigator.pop(dctx, true),
                                 child: const Text('解除'),
                               ),
                             ],
                           ),
                         );
                         if (ok != true) return;
-                        await _port.unlink(
-                          candidateId: c.id!,
-                          itemId: it.id,
-                        );
+                        await _port.unlink(candidateId: c.id!, itemId: it.id);
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
                         AppRefresh.instance.bump();
@@ -311,6 +325,7 @@ class _SuggestPageState extends State<SuggestPage> {
       builder: (ctx) => AlertDialog(
         title: const Text('创建物品'),
         content: TextField(
+          key: TutorialAnchors.dialogTextField,
           controller: ctrl,
           autofocus: true,
           decoration: const InputDecoration(
@@ -325,6 +340,7 @@ class _SuggestPageState extends State<SuggestPage> {
             child: const Text('取消'),
           ),
           FilledButton(
+            key: TutorialAnchors.dialogConfirmButton,
             onPressed: () => Navigator.pop(ctx, ctrl.text),
             child: const Text('创建'),
           ),
@@ -340,11 +356,12 @@ class _SuggestPageState extends State<SuggestPage> {
       return;
     }
 
+    TutorialController.instance.signal(
+      TutorialSignal.suggestionDirectEditorOpened,
+    );
     final changed = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => ItemEditPage(initialName: keyword),
-      ),
+      MaterialPageRoute(builder: (_) => ItemEditPage(initialName: keyword)),
     );
     if (changed == true) {
       AppRefresh.instance.bump();
@@ -356,10 +373,9 @@ class _SuggestPageState extends State<SuggestPage> {
     final groups = await _port.listGroups();
     if (!mounted) return;
 
-    String selectedGroup =
-        groups.any((g) => g.key == CandidateGroups.otherKey)
-            ? CandidateGroups.otherKey
-            : (groups.isEmpty ? CandidateGroups.otherKey : groups.first.key);
+    String selectedGroup = groups.any((g) => g.key == CandidateGroups.otherKey)
+        ? CandidateGroups.otherKey
+        : (groups.isEmpty ? CandidateGroups.otherKey : groups.first.key);
 
     final ok = await showDialog<bool>(
       context: context,
@@ -415,9 +431,8 @@ class _SuggestPageState extends State<SuggestPage> {
                   Navigator.pop(ctx, true);
                 } catch (e) {
                   if (!ctx.mounted) return;
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    SnackBar(content: Text('加入失败：$e')),
-                  );
+                  ScaffoldMessenger.of(ctx)
+                      .showSnackBar(SnackBar(content: Text('加入失败：$e')));
                 }
               },
               child: const Text('加入词库'),
@@ -515,6 +530,7 @@ class _SuggestPageState extends State<SuggestPage> {
           Padding(
             padding: const EdgeInsets.all(12),
             child: TextField(
+              key: TutorialAnchors.suggestSearchField,
               controller: _ctrl,
               onChanged: _onChanged,
               decoration: InputDecoration(
@@ -562,6 +578,16 @@ class _SuggestPageState extends State<SuggestPage> {
 
     final keyword = _ctrl.text.trim();
     final hasExact = _hasExactCandidate(keyword);
+    int? tutorialCandidateId;
+    for (final candidate in _result.candidates) {
+      if (!candidate.isRecorded) {
+        tutorialCandidateId = candidate.id;
+        break;
+      }
+    }
+    if (tutorialCandidateId == null && _result.candidates.isNotEmpty) {
+      tutorialCandidateId = _result.candidates.first.id;
+    }
 
     return ListView(
       children: [
@@ -570,8 +596,11 @@ class _SuggestPageState extends State<SuggestPage> {
           for (final it in _result.items)
             ListTile(
               dense: true,
-              leading:
-                  const Icon(Icons.inventory_2, size: 20, color: Colors.teal),
+              leading: const Icon(
+                Icons.inventory_2,
+                size: 20,
+                color: Colors.teal,
+              ),
               title: Text(it.name),
               subtitle: Text(
                 _itemSubtitle(it),
@@ -589,11 +618,14 @@ class _SuggestPageState extends State<SuggestPage> {
             ),
         ],
         if (_result.candidates.isNotEmpty) ...[
-          _sectionHeader(
-            '词库候选 (${_result.candidates.length})',
-            Colors.orange,
-          ),
-          for (final c in _result.candidates) _candidateTile(c),
+          _sectionHeader('词库候选 (${_result.candidates.length})', Colors.orange),
+          for (final c in _result.candidates)
+            _candidateTile(
+              c,
+              key: c.id == tutorialCandidateId
+                  ? TutorialAnchors.suggestResult
+                  : null,
+            ),
         ],
         if (!hasExact) _buildCreateExactButton(keyword),
         const SizedBox(height: 24),
@@ -622,6 +654,7 @@ class _SuggestPageState extends State<SuggestPage> {
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
+              key: TutorialAnchors.suggestResult,
               icon: const Icon(Icons.add),
               label: const Text('创建这个物品'),
               onPressed: () => _createFromKeyword(keyword),
@@ -645,6 +678,7 @@ class _SuggestPageState extends State<SuggestPage> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
+              key: TutorialAnchors.suggestResult,
               icon: const Icon(Icons.add),
               label: Text('创建「$keyword」'),
               style: OutlinedButton.styleFrom(
@@ -675,16 +709,15 @@ class _SuggestPageState extends State<SuggestPage> {
     );
   }
 
-  Widget _candidateTile(Candidate c) {
+  Widget _candidateTile(Candidate c, {Key? key}) {
     final recorded = c.isRecorded;
     final groupLabel = CandidateGroups.labelOf(c.groupName);
     return Container(
+      key: key,
       decoration: recorded
           ? null
           : const BoxDecoration(
-              border: Border(
-                left: BorderSide(color: Colors.orange, width: 3),
-              ),
+              border: Border(left: BorderSide(color: Colors.orange, width: 3)),
             ),
       child: ListTile(
         dense: true,

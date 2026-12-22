@@ -11,6 +11,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/di/port_registry.dart';
 import '../../core/refresh/app_refresh.dart';
+import '../../core/tutorial/tutorial_anchors.dart';
+import '../../core/tutorial/tutorial_controller.dart';
+import '../../core/tutorial/tutorial_models.dart';
 import '../../modules/category/domain/entities/category.dart';
 import '../../modules/category/domain/ports/category_port.dart';
 import '../../modules/item/domain/ports/item_port.dart';
@@ -32,6 +35,7 @@ class ItemsPage extends StatefulWidget {
 
 class _ItemsPageState extends State<ItemsPage> {
   final TextEditingController _ctrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
 
   List<ItemBrief> _items = const [];
   Map<int?, List<ItemBrief>> _groupedItems = const {};
@@ -55,8 +59,7 @@ class _ItemsPageState extends State<ItemsPage> {
       PortRegistry.instance.resolve<LocationPort>();
   CategoryPort get _categoryPort =>
       PortRegistry.instance.resolve<CategoryPort>();
-  StatusPort get _statusPort =>
-      PortRegistry.instance.resolve<StatusPort>();
+  StatusPort get _statusPort => PortRegistry.instance.resolve<StatusPort>();
 
   /// 分类色板。
   static const List<Color> _sectionPalette = [
@@ -86,6 +89,7 @@ class _ItemsPageState extends State<ItemsPage> {
   void dispose() {
     AppRefresh.instance.removeListener(_onRefresh);
     _ctrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -129,6 +133,7 @@ class _ItemsPageState extends State<ItemsPage> {
         walk(n.children);
       }
     }
+
     walk(tree);
 
     // 状态
@@ -154,6 +159,47 @@ class _ItemsPageState extends State<ItemsPage> {
       if (_selected.isEmpty && _selecting) _selecting = false;
       _loading = false;
     });
+    _revealTutorialItemIfNeeded();
+  }
+
+  /// 新录入的物品可能在长列表底部；若正在上互动课，自动把它带到视野里。
+  void _revealTutorialItemIfNeeded() {
+    final tutorial = TutorialController.instance;
+    final targetId = tutorial.targetItemId;
+    if (!tutorial.isRunning || targetId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToTutorialItem(targetId);
+    });
+  }
+
+  Future<void> _scrollToTutorialItem(int targetId) async {
+    final tutorial = TutorialController.instance;
+    // ListView 是懒构建的：一次 animateTo 算出的 maxScrollExtent 会随新行
+    // 构建而变化。持续跳到最新底部，直到目标行真正挂载，再把它居中对齐。
+    for (var attempt = 0; attempt < 12; attempt++) {
+      if (!mounted ||
+          !tutorial.isRunning ||
+          tutorial.targetItemId != targetId) {
+        return;
+      }
+      final rowContext = TutorialAnchors.itemRowKey(targetId).currentContext;
+      if (rowContext != null) {
+        if (!rowContext.mounted) return;
+        await Scrollable.ensureVisible(
+          rowContext,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          alignment: 0.45,
+        );
+        return;
+      }
+      if (!_scrollCtrl.hasClients ||
+          !_scrollCtrl.position.hasContentDimensions) {
+        return;
+      }
+      _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+      await WidgetsBinding.instance.endOfFrame;
+    }
   }
 
   // ---------- 多选 ----------
@@ -163,6 +209,16 @@ class _ItemsPageState extends State<ItemsPage> {
       _selecting = !_selecting;
       if (!_selecting) _selected.clear();
     });
+    final tutorial = TutorialController.instance;
+    if (_selecting) {
+      tutorial.signal(TutorialSignal.itemsSelectModeEntered);
+    } else {
+      tutorial.signal(TutorialSignal.itemsSelectModeExited);
+      if (tutorial.currentStepId == 'itemsChoose' ||
+          tutorial.currentStepId == 'itemsBulkStatus') {
+        tutorial.goToStep('itemsEnterMulti');
+      }
+    }
   }
 
   void _toggleSelect(int id) {
@@ -173,6 +229,10 @@ class _ItemsPageState extends State<ItemsPage> {
         _selected.add(id);
       }
     });
+    TutorialController.instance.signal(
+      TutorialSignal.itemSelectionChanged,
+      count: _selected.length,
+    );
   }
 
   void _selectAll() {
@@ -189,12 +249,19 @@ class _ItemsPageState extends State<ItemsPage> {
 
   Future<void> _bulkChangeStatus() async {
     if (_selected.isEmpty) return;
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.itemsStatusDialogOpened);
     final statusKey = await showPickStatusDialog(
       context,
       title: '把 ${_selected.length} 件物品改为…',
     );
     if (!mounted) return;
-    if (statusKey == kStatusPickCancelled) return;
+    if (statusKey == kStatusPickCancelled) {
+      if (tutorial.currentStepId == 'itemsPickStatus') {
+        tutorial.goToStep('itemsBulkStatus');
+      }
+      return;
+    }
 
     try {
       await _itemPort.bulkUpdateStatus(
@@ -206,6 +273,7 @@ class _ItemsPageState extends State<ItemsPage> {
         _selected.clear();
         _selecting = false;
       });
+      tutorial.signal(TutorialSignal.itemsStatusApplied);
       AppRefresh.instance.bump();
     } catch (e) {
       if (!mounted) return;
@@ -226,8 +294,7 @@ class _ItemsPageState extends State<ItemsPage> {
     try {
       await _itemPort.bulkUpdateCategory(
         itemIds: _selected.toList(),
-        categoryId:
-            picked == kCategoryUnclassified ? null : picked,
+        categoryId: picked == kCategoryUnclassified ? null : picked,
       );
       if (!mounted) return;
       setState(() {
@@ -280,6 +347,17 @@ class _ItemsPageState extends State<ItemsPage> {
       _toggleSelect(id);
       return;
     }
+    final tutorial = TutorialController.instance;
+    if (tutorial.isRunning &&
+        tutorial.currentStepId == 'itemsLongPress' &&
+        tutorial.targetItemId == id) {
+      // 鼠标用户可直接点击高亮行进入重命名；长按仍走完整操作菜单。
+      final matches = _items.where((item) => item.id == id);
+      if (matches.isEmpty) return;
+      tutorial.signal(TutorialSignal.itemActionsOpened);
+      await _renameItem(matches.first);
+      return;
+    }
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => ItemEditPage(itemId: id)),
@@ -293,11 +371,24 @@ class _ItemsPageState extends State<ItemsPage> {
     // debug 下断言直接终止 pop；release 下异常发生在 Navigator 内部，
     // 路由停在 popping 状态 —— 页面既回不去、返回键也会失效，
     // 而保存按钮恢复可点，继续点保存就会重复创建物品。
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.itemEditorOpened);
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => const ItemEditPage(itemId: null)),
     );
-    if (changed == true) AppRefresh.instance.bump();
+    if (changed == true) {
+      AppRefresh.instance.bump();
+    } else if (mounted) {
+      // 用户从新建页返回而没有保存：箭头回到对应的 +，避免停在已不存在的输入框上。
+      if (tutorial.currentStepId == 'itemsName' ||
+          tutorial.currentStepId == 'itemsSave') {
+        tutorial.goToStep('itemsAdd');
+      } else if (tutorial.currentStepId == 'itemsSecondName' ||
+          tutorial.currentStepId == 'itemsSecondSave') {
+        tutorial.goToStep('itemsSecondAdd');
+      }
+    }
   }
 
   Future<void> _deleteSingle(ItemBrief item) async {
@@ -328,12 +419,23 @@ class _ItemsPageState extends State<ItemsPage> {
       _toggleSelect(item.id);
       return;
     }
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.itemActionsOpened);
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              key: TutorialAnchors.itemActionRename,
+              leading: const Icon(Icons.drive_file_rename_outline),
+              title: const Text('重命名'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _renameItem(item);
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.checklist),
               title: const Text('进入多选'),
@@ -349,7 +451,15 @@ class _ItemsPageState extends State<ItemsPage> {
       ),
     );
     if (!mounted) return;
+    if (action == null && tutorial.currentStepId == 'itemsRenameAction') {
+      // 用户关掉了长按菜单而没选操作，回到长按步骤重来。
+      tutorial.goToStep('itemsLongPress');
+      return;
+    }
     switch (action) {
+      case 'rename':
+        await _renameItem(item);
+        break;
       case 'select':
         setState(() {
           _selecting = true;
@@ -359,6 +469,40 @@ class _ItemsPageState extends State<ItemsPage> {
       case 'delete':
         await _deleteSingle(item);
         break;
+    }
+  }
+
+  /// 长按菜单的快捷重命名。只改名称，其他字段原样保留。
+  Future<void> _renameItem(ItemBrief brief) async {
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.itemRenameDialogOpened);
+
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (_) => _RenameItemDialog(
+        initialName: brief.name,
+        onChanged: (value) =>
+            tutorial.signal(TutorialSignal.itemRenameTextChanged, value: value),
+      ),
+    );
+    if (!mounted) return;
+    if (newName == null || newName.isEmpty) {
+      if (tutorial.currentStepId == 'itemsRenameField' ||
+          tutorial.currentStepId == 'itemsRenameConfirm') {
+        tutorial.goToStep('itemsLongPress');
+      }
+      return;
+    }
+
+    try {
+      await _itemPort.rename(id: brief.id, name: newName);
+      if (!mounted) return;
+      tutorial.signal(TutorialSignal.itemRenamed, value: newName);
+      AppRefresh.instance.bump();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('重命名失败：$e')));
     }
   }
 
@@ -404,12 +548,14 @@ class _ItemsPageState extends State<ItemsPage> {
     // 未分类放最后
     final unclassified = _groupedItems[null] ?? const [];
     if (unclassified.isNotEmpty) {
-      widgets.add(_buildCategorySection(
-        categoryId: null,
-        label: '未分类',
-        items: unclassified,
-        depth: 0,
-      ));
+      widgets.add(
+        _buildCategorySection(
+          categoryId: null,
+          label: '未分类',
+          items: unclassified,
+          depth: 0,
+        ),
+      );
     }
 
     return widgets;
@@ -420,8 +566,7 @@ class _ItemsPageState extends State<ItemsPage> {
     final widgets = <Widget>[];
     final items = _groupedItems[cat.id] ?? const [];
     final subtreeCount = _countSubtree(cat.id);
-    final hasChildren =
-        (_categoryChildren[cat.id] ?? const []).isNotEmpty;
+    final hasChildren = (_categoryChildren[cat.id] ?? const []).isNotEmpty;
 
     // 分类空且无子分类时不显示
     if (subtreeCount == 0 && !hasChildren) {
@@ -433,12 +578,14 @@ class _ItemsPageState extends State<ItemsPage> {
       return widgets;
     }
 
-    widgets.add(_buildCategorySection(
-      categoryId: cat.id,
-      label: cat.name,
-      items: items,
-      depth: depth,
-    ));
+    widgets.add(
+      _buildCategorySection(
+        categoryId: cat.id,
+        label: cat.name,
+        items: items,
+        depth: depth,
+      ),
+    );
 
     if (!_collapsedCategories.contains(cat.id)) {
       for (final child in _categoryChildren[cat.id] ?? const []) {
@@ -456,8 +603,7 @@ class _ItemsPageState extends State<ItemsPage> {
     required int depth,
   }) {
     final collapsed = _collapsedCategories.contains(categoryId);
-    final hasChildren =
-        (_categoryChildren[categoryId] ?? const []).isNotEmpty;
+    final hasChildren = (_categoryChildren[categoryId] ?? const []).isNotEmpty;
     final subtreeCount = _countSubtree(categoryId);
     final color = _sectionColor(categoryId);
 
@@ -517,9 +663,7 @@ class _ItemsPageState extends State<ItemsPage> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
-                    hasChildren
-                        ? '$subtreeCount 件'
-                        : '${items.length}',
+                    hasChildren ? '$subtreeCount 件' : '${items.length}',
                     style: TextStyle(
                       fontSize: 11,
                       color: color,
@@ -554,12 +698,10 @@ class _ItemsPageState extends State<ItemsPage> {
         : (_locationPathById[it.locationId] ?? '位置 #${it.locationId}');
 
     return ListTile(
+      key: TutorialAnchors.itemRowKey(it.id),
       isThreeLine: tags.isNotEmpty,
       leading: _selecting
-          ? Checkbox(
-              value: selected,
-              onChanged: (_) => _toggleSelect(it.id),
-            )
+          ? Checkbox(value: selected, onChanged: (_) => _toggleSelect(it.id))
           : const Icon(Icons.inventory_2_outlined),
       title: Text(it.name),
       subtitle: Column(
@@ -597,10 +739,7 @@ class _ItemsPageState extends State<ItemsPage> {
                       locationLabel,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey,
-                      ),
+                      style: const TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                   ),
                 ],
@@ -670,6 +809,7 @@ class _ItemsPageState extends State<ItemsPage> {
       floatingActionButton: _selecting
           ? null
           : FloatingActionButton(
+              key: TutorialAnchors.itemsAddButton,
               onPressed: _createNew,
               child: const Icon(Icons.add),
             ),
@@ -694,9 +834,7 @@ class _ItemsPageState extends State<ItemsPage> {
                     _load();
                   },
                 ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
     );
@@ -714,11 +852,10 @@ class _ItemsPageState extends State<ItemsPage> {
           ),
           const Spacer(),
           TextButton(
-            onPressed:
-                _selected.length == _items.length ? _clearSelection : _selectAll,
-            child: Text(
-              _selected.length == _items.length ? '取消全选' : '全选',
-            ),
+            onPressed: _selected.length == _items.length
+                ? _clearSelection
+                : _selectAll,
+            child: Text(_selected.length == _items.length ? '取消全选' : '全选'),
           ),
         ],
       ),
@@ -734,10 +871,8 @@ class _ItemsPageState extends State<ItemsPage> {
     }
 
     return ListView(
-      children: [
-        ..._buildCategoryTree(),
-        const SizedBox(height: 80),
-      ],
+      controller: _scrollCtrl,
+      children: [..._buildCategoryTree(), const SizedBox(height: 80)],
     );
   }
 
@@ -746,6 +881,7 @@ class _ItemsPageState extends State<ItemsPage> {
       title: const Text('物品'),
       actions: [
         IconButton(
+          key: TutorialAnchors.itemsMultiSelectButton,
           icon: const Icon(Icons.checklist),
           tooltip: '多选',
           onPressed: _items.isEmpty ? null : _toggleSelecting,
@@ -769,6 +905,7 @@ class _ItemsPageState extends State<ItemsPage> {
       title: Text('已选 ${_selected.length}'),
       actions: [
         IconButton(
+          key: TutorialAnchors.itemsBulkStatusButton,
           icon: const Icon(Icons.flag_outlined),
           tooltip: '改状态',
           onPressed: _selected.isEmpty ? null : _bulkChangeStatus,
@@ -782,6 +919,79 @@ class _ItemsPageState extends State<ItemsPage> {
           icon: const Icon(Icons.delete_outline),
           tooltip: '删除选中',
           onPressed: _selected.isEmpty ? null : _deleteSelected,
+        ),
+      ],
+    );
+  }
+}
+
+/// 由对话框 State 自己持有输入控制器，避免在退场动画仍使用它时提前释放。
+class _RenameItemDialog extends StatefulWidget {
+  final String initialName;
+  final ValueChanged<String> onChanged;
+
+  const _RenameItemDialog({required this.initialName, required this.onChanged});
+
+  @override
+  State<_RenameItemDialog> createState() => _RenameItemDialogState();
+}
+
+class _RenameItemDialogState extends State<_RenameItemDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_formKey.currentState?.validate() ?? false) {
+      Navigator.pop(context, _ctrl.text.trim());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('重命名物品'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          key: TutorialAnchors.dialogTextField,
+          controller: _ctrl,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onChanged: widget.onChanged,
+          onFieldSubmitted: (_) => _submit(),
+          validator: (value) {
+            final next = value?.trim() ?? '';
+            if (next.isEmpty) return '名称不能为空';
+            if (next == widget.initialName) return '请输入一个新的名称';
+            return null;
+          },
+          decoration: const InputDecoration(
+            labelText: '新名称',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: TutorialAnchors.dialogConfirmButton,
+          onPressed: _submit,
+          child: const Text('确定'),
         ),
       ],
     );

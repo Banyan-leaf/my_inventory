@@ -33,6 +33,8 @@ lib/
 │ ├── category_page.dart 分类管理
 │ ├── tag_page.dart 标签管理
 │ ├── settings_page.dart 设置（导出/分类/标签/外观）
+│ ├── onboarding_page.dart 互动任务中心 + 图文手册
+│ ├── widgets/tutorial_overlay.dart 真实控件高亮、移动箭头与任务卡
 │ └── dashboard/
 │ ├── dashboard_page.dart 仪表盘主页面
 │ └── widgets/
@@ -56,6 +58,10 @@ lib/
 │ │ └── app_refresh.dart 全局刷新通知器
 │ ├── theme/
 │ │ └── theme_manager.dart 主题管理
+│ ├── tutorial/
+│ │ ├── tutorial_controller.dart 操作完成状态机与进度持久化
+│ │ ├── tutorial_models.dart 五页互动课程与步骤定义
+│ │ └── tutorial_anchors.dart 真实控件的定位 Key
 │ └── utils/
 │ └── app_logger.dart 日志
 │
@@ -197,6 +203,8 @@ AppRefresh.bump()（通知其他页面）
 | `core/database/app_database.dart` | 连接管理 + 全库 schema |
 | `core/refresh/app_refresh.dart` | 跨页面数据同步 |
 | `core/theme/theme_manager.dart` | 明暗模式持久化 |
+| `core/tutorial/tutorial_controller.dart` | 互动新手营：信号驱动的步骤推进、分支与完成进度 |
+| `app/widgets/tutorial_overlay.dart` | 覆盖真实页面的挖空高亮、动画箭头和任务卡 |
 | `app/bootstrap.dart` | 装配顺序 |
 | `modules/suggestion/data/builtin_words.dart` | 词库聚合 |
 

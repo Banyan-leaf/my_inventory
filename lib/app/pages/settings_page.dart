@@ -8,6 +8,9 @@ import '../../core/di/port_registry.dart';
 import '../../core/error/app_exception.dart';
 import '../../modules/backup/domain/ports/backup_port.dart';
 import '../../core/settings/learning_settings.dart';
+import '../../core/tutorial/tutorial_anchors.dart';
+import '../../core/tutorial/tutorial_controller.dart';
+import '../../core/tutorial/tutorial_models.dart';
 import '../../core/theme/theme_manager.dart';
 import 'category_page.dart';
 import 'onboarding_page.dart';
@@ -49,6 +52,8 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 弹菜单选择主题模式。
   Future<void> _chooseTheme() async {
     final current = ThemeManager.instance.value;
+    final tutorial = TutorialController.instance;
+    tutorial.signal(TutorialSignal.settingsAppearanceOpened);
     final selected = await showModalBottomSheet<ThemeMode>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -63,15 +68,27 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const Divider(height: 1),
-            _themeOption(ctx, ThemeMode.system, Icons.brightness_auto, '跟随系统', current),
+            _themeOption(
+              ctx,
+              ThemeMode.system,
+              Icons.brightness_auto,
+              '跟随系统',
+              current,
+            ),
             _themeOption(ctx, ThemeMode.light, Icons.light_mode, '浅色', current),
             _themeOption(ctx, ThemeMode.dark, Icons.dark_mode, '深色', current),
           ],
         ),
       ),
     );
-    if (selected == null) return;
+    if (selected == null) {
+      if (tutorial.currentStepId == 'settingsPickTheme') {
+        tutorial.goToStep(kSettingsTrackId);
+      }
+      return;
+    }
     await ThemeManager.instance.setMode(selected);
+    tutorial.signal(TutorialSignal.settingsThemeApplied);
   }
 
   Widget _themeOption(
@@ -83,6 +100,9 @@ class _SettingsPageState extends State<SettingsPage> {
   ) {
     final selected = mode == current;
     return ListTile(
+      key: mode == ThemeMode.system
+          ? TutorialAnchors.settingsThemeSystemOption
+          : null,
       leading: Icon(icon, color: selected ? Colors.teal : null),
       title: Text(
         label,
@@ -113,7 +133,8 @@ class _SettingsPageState extends State<SettingsPage> {
       final info = await _port.export(path);
       if (!mounted) return;
       setState(() {
-        _status = '已导出到：\n${info.filePath}\n'
+        _status =
+            '已导出到：\n${info.filePath}\n'
             '${info.totalRows} 行 · ${(info.fileSize / 1024).toStringAsFixed(1)} KB';
       });
     } on AppException catch (e) {
@@ -157,8 +178,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('⚠️ 危险操作'),
-        content: const Text(
-            '恢复会清空当前所有数据并用备份文件覆盖，\n此操作不可撤销，确定继续？'),
+        content: const Text('恢复会清空当前所有数据并用备份文件覆盖，\n此操作不可撤销，确定继续？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -204,14 +224,12 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListTile(
               leading: const Icon(Icons.school_outlined, color: Colors.teal),
               title: const Text('新手指引'),
-              subtitle: const Text('15 页详细引导，从入门到进阶'),
+              subtitle: const Text('5 个互动任务 + 15 页图文手册'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const OnboardingPage(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const OnboardingPage()),
                 );
               },
             ),
@@ -226,9 +244,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(
-                    builder: (_) => const RemotePage(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const RemotePage()),
                 );
               },
             ),
@@ -238,12 +254,13 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ValueListenableBuilder<ThemeMode>(
               valueListenable: ThemeManager.instance,
               builder: (_, mode, _) => ListTile(
+                key: TutorialAnchors.settingsAppearanceTile,
                 leading: Icon(
                   mode == ThemeMode.dark
                       ? Icons.dark_mode
                       : mode == ThemeMode.light
-                          ? Icons.light_mode
-                          : Icons.brightness_auto,
+                      ? Icons.light_mode
+                      : Icons.brightness_auto,
                 ),
                 title: const Text('外观'),
                 subtitle: Text(ThemeManager.instance.label),
@@ -271,9 +288,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 onTap: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(
-                      builder: (_) => const SkinPage(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const SkinPage()),
                   );
                 },
               ),
@@ -284,11 +299,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: SwitchListTile(
               secondary: const Icon(Icons.school_outlined),
               title: const Text('学习提醒'),
-              subtitle: Text(
-                _learnEnabled
-                    ? '新建物品后询问是否加入词库'
-                    : '已关闭，不会弹出学习对话框',
-              ),
+              subtitle: Text(_learnEnabled ? '新建物品后询问是否加入词库' : '已关闭，不会弹出学习对话框'),
               value: _learnEnabled,
               onChanged: _toggleLearning,
             ),
@@ -305,9 +316,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const CategoryPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const CategoryPage()),
                     );
                   },
                 ),
@@ -320,9 +329,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const StatusPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const StatusPage()),
                     );
                   },
                 ),
@@ -335,9 +342,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(
-                        builder: (_) => const TagPage(),
-                      ),
+                      MaterialPageRoute(builder: (_) => const TagPage()),
                     );
                   },
                 ),
@@ -364,17 +369,15 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          if (_busy) const Padding(
-            padding: EdgeInsets.all(16),
-            child: LinearProgressIndicator(),
-          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: LinearProgressIndicator(),
+            ),
           if (_status.isNotEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Text(
-                _status,
-                style: const TextStyle(fontSize: 13),
-              ),
+              child: Text(_status, style: const TextStyle(fontSize: 13)),
             ),
         ],
       ),

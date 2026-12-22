@@ -490,7 +490,7 @@ const List<OnboardingStep> onboardingSteps = [
       TableBlock([
         ['设置', '作用'],
         ['外观', '浅色 / 深色 / 跟随系统'],
-        ['皮肤', '默认青 / 灵梦红 / 早苗绿 / 莎莎黄 / 姆Q紫 / 小伞蓝'],
+        ['皮肤', '琪露诺蓝 / 灵梦红 / 早苗绿 / 莎莎黄 / 姆Q紫'],
       ]),
       ParagraphBlock('两者独立：切外观时皮肤保持，切皮肤时外观保持。'),
       HeadingBlock('智能适配'),

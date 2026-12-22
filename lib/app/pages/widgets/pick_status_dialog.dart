@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../../core/di/port_registry.dart';
+import '../../../core/tutorial/tutorial_anchors.dart';
 import '../../../modules/status/domain/ports/status_port.dart';
 
 /// 用户取消的返回值。
@@ -39,6 +40,8 @@ Future<String> showPickStatusDialog(
           const Divider(height: 1),
           for (final s in list)
             ListTile(
+              // 互动课程只框出一项作为示例；其他状态仍可在正常使用时自由选择。
+              key: s.key == 'loaned' ? TutorialAnchors.statusOption : null,
               leading: Container(
                 width: 20,
                 height: 20,
@@ -48,10 +51,7 @@ Future<String> showPickStatusDialog(
                 ),
               ),
               title: Text(s.label),
-              subtitle: Text(
-                s.key,
-                style: const TextStyle(fontSize: 11),
-              ),
+              subtitle: Text(s.key, style: const TextStyle(fontSize: 11)),
               trailing: s.key == currentKey
                   ? const Icon(Icons.check, color: Colors.teal)
                   : null,

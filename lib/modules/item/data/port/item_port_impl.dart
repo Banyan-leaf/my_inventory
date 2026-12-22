@@ -31,8 +31,7 @@ class ItemPortImpl implements ItemPort {
       PortRegistry.instance.resolve<LocationPort>();
   CategoryPort get _categoryPort =>
       PortRegistry.instance.resolve<CategoryPort>();
-  StatusPort get _statusPort =>
-      PortRegistry.instance.resolve<StatusPort>();
+  StatusPort get _statusPort => PortRegistry.instance.resolve<StatusPort>();
 
   Future<void> _validateItem(Item item) async {
     if (item.name.trim().isEmpty) {
@@ -59,11 +58,9 @@ class ItemPortImpl implements ItemPort {
   Future<int> create(Item item) async {
     await _validateItem(item);
     final id = await _repo.insert(item.copyWith(name: item.name.trim()));
-    await _eventPort.append(Event.stockIn(
-      itemId: id,
-      quantity: item.quantity,
-      note: '创建物品',
-    ));
+    await _eventPort.append(
+      Event.stockIn(itemId: id, quantity: item.quantity, note: '创建物品'),
+    );
     return id;
   }
 
@@ -81,35 +78,53 @@ class ItemPortImpl implements ItemPort {
   }
 
   @override
+  Future<void> rename({required int id, required String name}) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationException('物品名称不能为空');
+    }
+    final existing = await _repo.findById(id);
+    if (existing == null) {
+      throw NotFoundException('物品 $id 不存在或已删除');
+    }
+    await _repo.update(existing.copyWith(name: trimmed));
+  }
+
+  @override
   Future<void> softDelete(int id) async {
     final existing = await _repo.findById(id);
     if (existing == null) {
       throw NotFoundException('物品 $id 不存在或已删除');
     }
     await _repo.softDelete(id, DateTime.now());
-    await _eventPort.append(Event(
-      itemId: id,
-      type: Event.typeDiscard,
-      eventDate: DateTime.now(),
-      note: '软删除',
-    ));
+    await _eventPort.append(
+      Event(
+        itemId: id,
+        type: Event.typeDiscard,
+        eventDate: DateTime.now(),
+        note: '软删除',
+      ),
+    );
   }
 
   @override
   Future<Item?> findById(int id) => _repo.findById(id);
 
   @override
-  Future<List<ItemBrief>> listBriefs(
-      {ItemQuery query = const ItemQuery()}) async {
+  Future<List<ItemBrief>> listBriefs({
+    ItemQuery query = const ItemQuery(),
+  }) async {
     final items = await _repo.search(query);
     return items
-        .map((e) => ItemBrief(
-              id: e.id!,
-              name: e.name,
-              locationId: e.locationId,
-              categoryId: e.categoryId,
-              status: e.status,
-            ))
+        .map(
+          (e) => ItemBrief(
+            id: e.id!,
+            name: e.name,
+            locationId: e.locationId,
+            categoryId: e.categoryId,
+            status: e.status,
+          ),
+        )
         .toList();
   }
 
@@ -119,26 +134,25 @@ class ItemPortImpl implements ItemPort {
     // 个人物品数量在几百到几千级别，全量在内存聚合可接受。
     final items = await _repo.search(const ItemQuery());
     return items
-        .map((e) => ItemSnapshot(
-              id: e.id!,
-              name: e.name,
-              categoryId: e.categoryId,
-              locationId: e.locationId,
-              status: e.status,
-              quantity: e.quantity,
-              price: e.price,
-              purchaseDate: e.purchaseDate,
-              expiryDate: e.expiryDate,
-              warrantyUntil: e.warrantyUntil,
-            ))
+        .map(
+          (e) => ItemSnapshot(
+            id: e.id!,
+            name: e.name,
+            categoryId: e.categoryId,
+            locationId: e.locationId,
+            status: e.status,
+            quantity: e.quantity,
+            price: e.price,
+            purchaseDate: e.purchaseDate,
+            expiryDate: e.expiryDate,
+            warrantyUntil: e.warrantyUntil,
+          ),
+        )
         .toList();
   }
 
   @override
-  Future<void> changeLocation({
-    required int itemId,
-    int? toLocationId,
-  }) async {
+  Future<void> changeLocation({required int itemId, int? toLocationId}) async {
     final item = await _repo.findById(itemId);
     if (item == null) {
       throw NotFoundException('物品 $itemId 不存在或已删除');
@@ -174,11 +188,13 @@ class ItemPortImpl implements ItemPort {
           );
     await _repo.update(updated);
 
-    await _eventPort.append(Event.move(
-      itemId: itemId,
-      fromLocationId: fromId,
-      toLocationId: toLocationId,
-    ));
+    await _eventPort.append(
+      Event.move(
+        itemId: itemId,
+        fromLocationId: fromId,
+        toLocationId: toLocationId,
+      ),
+    );
   }
 
   @override
@@ -207,12 +223,14 @@ class ItemPortImpl implements ItemPort {
 
     final eventType = _statusToEventType(status);
     if (eventType != null) {
-      await _eventPort.append(Event(
-        itemId: itemId,
-        type: eventType,
-        eventDate: DateTime.now(),
-        note: '状态变更为 $status',
-      ));
+      await _eventPort.append(
+        Event(
+          itemId: itemId,
+          type: eventType,
+          eventDate: DateTime.now(),
+          note: '状态变更为 $status',
+        ),
+      );
     }
   }
 
